@@ -303,7 +303,7 @@ aacp/
                    learn.py (race recording, practice collector, retraining),
                    scenarios.py, static/ front end (vanilla JS/SVG, vendored fonts)
 docs/screenshots/  demo screenshots
-scripts/           evaluate_studio.py (REPORT.md §6.4)
+scripts/           evaluate_studio.py (REPORT.md §6.4), evaluate_learning.py (§6.6)
 tests/             brute-force correctness, LP half-integrality, flow, trap tightness, cost tree
 ```
 
