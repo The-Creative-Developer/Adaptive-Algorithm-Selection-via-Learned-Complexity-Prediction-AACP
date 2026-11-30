@@ -25,12 +25,12 @@ import pandas as pd
 from scipy import stats
 from sklearn.tree import DecisionTreeRegressor, export_text, plot_tree
 
-from .algorithms import APPROX, PORTFOLIO
-from .algorithms.common import harmonic
 from . import selection as S
+from .algorithms import PORTFOLIO
+from .algorithms.common import harmonic
 
 FAM_ORDER = ["er", "ba", "ws", "plc", "rgg", "ktree", "bipartite", "sbm", "trap"]
-CMAP = dict(zip(FAM_ORDER, plt.get_cmap("tab10").colors))
+CMAP = dict(zip(FAM_ORDER, plt.get_cmap("tab10").colors, strict=False))  # 9 families, 10 colours
 
 
 def _runs(datadir) -> pd.DataFrame:
@@ -311,7 +311,7 @@ def selection_report(datadir="data", outdir="reports") -> dict:
         fig.tight_layout(); fig.savefig(fig_dir / f"importance_{t}.png", dpi=120); plt.close(fig)
     res = out["results"]
     fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True)
-    for ax, t in zip(axes, ["certified", "optimum", "budgeted"]):
+    for ax, t in zip(axes, ["certified", "optimum", "budgeted"], strict=True):
         d = res[(res.task == t)]
         piv = d.pivot_table(index="model", columns=["protocol", "features"], values="gap_closed")
         piv = piv.reindex(list(S.MODELS))

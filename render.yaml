@@ -1,0 +1,9 @@
+# One-click deploy on Render (https://render.com): New -> Blueprint -> pick this repository.
+# Render builds the Dockerfile and sets $PORT, which the server reads.
+services:
+  - type: web
+    name: aacp-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true

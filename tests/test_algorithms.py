@@ -4,10 +4,10 @@ import random
 import networkx as nx
 import pytest
 
-from aacp.algorithms import APPROX, EXACT, PORTFOLIO, Deadline, Timeout, is_vertex_cover
+from aacp.algorithms import EXACT, PORTFOLIO, Deadline, Timeout, is_vertex_cover
 from aacp.algorithms.flow import Dinic, nt_half_integral
 from aacp.algorithms.lp import solve_lp
-from aacp.graphs import greedy_trap, partial_ktree, make, default_specs
+from aacp.graphs import default_specs, greedy_trap, make, partial_ktree
 
 
 def brute_force(G):
@@ -50,7 +50,7 @@ def test_valid_cover_and_guarantees(name):
 
 
 def test_lp_is_half_integral_and_matches_flow():
-    for s, G in small_graphs(60):
+    for _s, G in small_graphs(60):
         if G.number_of_edges() == 0:
             continue
         x = solve_lp(G)

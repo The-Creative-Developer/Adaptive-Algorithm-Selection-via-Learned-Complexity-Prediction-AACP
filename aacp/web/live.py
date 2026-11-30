@@ -16,19 +16,17 @@ what the solvers really face.
 
 from __future__ import annotations
 
-import math
 import threading
 import time
 import uuid
 from collections import Counter
 
-import networkx as nx
 import numpy as np
 from networkx.algorithms.approximation import treewidth_min_degree
 from sklearn.ensemble import RandomForestRegressor
 
 from .. import selection as S
-from ..algorithms import EXACT, PORTFOLIO, Deadline, Timeout
+from ..algorithms import EXACT, Deadline, Timeout
 from ..algorithms.weighted import cover_weight, solve
 from ..features import STRUCTURAL, compute_features
 from ..problems import Problem, ProblemError, lift, reduce
@@ -196,11 +194,12 @@ class CancellableDeadline(Deadline):
 
 
 class RaceManager:
-    MAX_RUNNING = 2
     TTL = 900
 
-    def __init__(self, max_nodes: int):
+    def __init__(self, max_nodes: int, max_running: int = 2, max_budget: float = 30.0):
         self.max_nodes = max_nodes
+        self.max_running = max_running
+        self.max_budget = max_budget
         self.jobs: dict[str, dict] = {}
         self.lock = threading.Lock()
 
@@ -210,14 +209,15 @@ class RaceManager:
         algs = [a for a in RACE_ORDER if a in set(body.get("algorithms") or RACE_ORDER)]
         if not algs:
             raise ProblemError("select at least one algorithm to race")
-        budget = float(np.clip(float(body.get("budget", 3.0)), 0.1, 30.0))
+        budget = float(np.clip(float(body.get("budget", 3.0)), 0.1, self.max_budget))
         with self.lock:
             now = time.time()
             for k in [k for k, j in self.jobs.items() if now - j["created"] > self.TTL]:
                 del self.jobs[k]
             running = sum(1 for j in self.jobs.values() if j["status"] == "running")
-            if running >= self.MAX_RUNNING:
-                raise ProblemError("two races are already running: wait for one to finish or cancel it")
+            if running >= self.max_running:
+                raise ProblemError(f"{running} races are already running (the limit): "
+                                   "wait for one to finish or cancel it")
             jid = uuid.uuid4().hex[:12]
             job = {"id": jid, "status": "running", "created": now, "results": [], "current": None,
                    "algorithms": algs, "budget": budget, "cancel": threading.Event(),

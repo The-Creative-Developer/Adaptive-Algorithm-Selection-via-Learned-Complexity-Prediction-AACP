@@ -35,9 +35,8 @@ def _timed(fn, G, budget):
     try:
         R = fn(G, Deadline(budget))
         status = "ok"
-    except Timeout as e:
+    except Timeout:
         R, status = None, "timeout"
-        msg = str(e)
     t = time.perf_counter() - t0
     if status == "ok" and t > budget:  # non-cooperative overrun (e.g. inside a library call)
         status = "timeout"

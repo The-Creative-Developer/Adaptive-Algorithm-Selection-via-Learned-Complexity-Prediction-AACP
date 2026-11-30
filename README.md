@@ -1,5 +1,10 @@
 # AACP — Adaptive Algorithm Selection via Learned Complexity Prediction
 
+[![CI](https://github.com/The-Creative-Developer/Adaptive-Algorithm-Selection-via-Learned-Complexity-Prediction-AACP/actions/workflows/ci.yml/badge.svg)](https://github.com/The-Creative-Developer/Adaptive-Algorithm-Selection-via-Learned-Complexity-Prediction-AACP/actions/workflows/ci.yml)
+![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+![Docker](https://img.shields.io/badge/docker-ready-2496ED)
+
 Given a **problem instance** (not just a problem type), predict which algorithmic
 strategy — exact DP, branch & bound, ILP, greedy, LP rounding, or a max-flow
 method — will perform best on it, and explain *why* in terms of the
@@ -49,10 +54,11 @@ implemented from scratch. Only the ILP/LP solves call a library (SciPy's HiGHS).
 ## Interactive demo
 
 ```bash
-python -m aacp serve --open
+aacp serve --open
 ```
 
-This opens <http://localhost:8000>. The demo has no extra dependencies and no build
+This opens <http://localhost:8000> (install first: see [Quick start](#quick-start), or
+use [Docker](#docker)). The demo has no extra dependencies and no build
 step, and the fonts are bundled, so it works offline in a classroom. It has five
 sections:
 
@@ -118,34 +124,114 @@ watch the kernel shrink.
 
 ## Quick start
 
+Python 3.10–3.13 on macOS, Linux or Windows:
+
 ```bash
-pip install -r requirements.txt
+git clone https://github.com/The-Creative-Developer/Adaptive-Algorithm-Selection-via-Learned-Complexity-Prediction-AACP.git
 ```
 
 ```bash
-python -m pytest -q
+cd Adaptive-Algorithm-Selection-via-Learned-Complexity-Prediction-AACP
 ```
 
 ```bash
-python -m aacp benchmark --scale 2 --budget 5
+python3 -m venv .venv && source .venv/bin/activate
 ```
 
 ```bash
-python -m aacp analyze
+pip install -e .
 ```
 
 ```bash
-python -m aacp select --graph my_graph.edgelist --task certified
+aacp serve --open
 ```
 
-`benchmark` regenerates `data/` (about 13 min on 3 cores; `--scale 0.3` gives a quick
-run). `analyze` regenerates `reports/` (about 12 min, mostly cross-validation).
-`select` trains the regret-minimising tree on `data/`, prints the decision path that
-picked the algorithm, and runs it.
+`pip install -e .` installs the dependencies and the `aacp` command (`python -m aacp`
+works too). Run the server from the repository root so it finds the benchmark data in
+`data/`, or point it elsewhere with `--data` / `AACP_DATA`.
+
+| command | what it does |
+|---|---|
+| `aacp serve [--open]` | the interactive demo |
+| `aacp select --graph g.edgelist --task certified` | pick and run an algorithm for one graph, printing the decision path |
+| `aacp benchmark --scale 2 --budget 5` | regenerate `data/` (about 13 min on 3 cores; `--scale 0.3` is a quick run) |
+| `aacp analyze` | regenerate `reports/` (about 12 min, mostly cross-validation) |
+| `python scripts/evaluate_studio.py` | regenerate the Problem Studio evaluation (REPORT.md §6.4) |
+| `aacp --version` | print the version |
 
 The committed `data/` is the exact run that `REPORT.md` describes. Wall-clock timings
 are machine-dependent; the `ops` column gives machine-independent work counts (DP
 states, search nodes, MIP nodes, flow phases).
+
+## Docker
+
+No Python setup needed:
+
+```bash
+docker build -t aacp .
+```
+
+```bash
+docker run --rm -p 8000:8000 aacp
+```
+
+Then open <http://localhost:8000>. The image runs as an unprivileged user, has a health
+check on `/healthz`, and shuts down cleanly on `docker stop`.
+
+## Deploy a public demo
+
+Both of these platforms have free tiers and build the `Dockerfile` directly, so the
+demo gets a public URL and doesn't depend on a laptop.
+
+- **Render:** *New → Blueprint*, then pick this repository. `render.yaml` configures
+  everything, including the health check. Free instances sleep when idle, so the first
+  visit after a while takes about a minute to wake up.
+- **Hugging Face Spaces:**
+  1. Create a Space with the **Docker** SDK.
+  2. Push this repository to it.
+  3. Add this header at the top of the Space's `README.md`:
+     ```yaml
+     ---
+     title: AACP
+     sdk: docker
+     app_port: 8000
+     ---
+     ```
+
+## Configuration
+
+Command-line flags win over environment variables.
+
+| variable | default | meaning |
+|---|---|---|
+| `AACP_HOST` | `127.0.0.1` (Docker: `0.0.0.0`) | bind address |
+| `PORT` or `AACP_PORT` | `8000` | port; hosting platforms set `PORT` |
+| `AACP_DATA` | `./data` | benchmark data the selector trains on at start-up |
+| `AACP_MAX_NODES` | `300` | largest problem the API accepts |
+| `AACP_MAX_RACES` | `2` | races allowed to run at once |
+| `AACP_MAX_BUDGET` | `30` | cap on the per-algorithm race budget, in seconds |
+
+`GET /healthz` reports the status, version, uptime, whether the runtime model has
+finished training, and the number of running races. Responses carry a strict
+Content-Security-Policy and related security headers.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt && pip install -e .
+```
+
+```bash
+pytest -q
+```
+
+```bash
+ruff check .
+```
+
+CI (`.github/workflows/ci.yml`) runs the same lint and tests on Python 3.10–3.13
+(Linux) and 3.12 (macOS), then builds the Docker image and checks that it becomes
+healthy and stops cleanly. Release notes are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Layout
 
@@ -164,5 +250,11 @@ aacp/
   web/             demo server (stdlib http.server), live.py (analysis + race manager),
                    scenarios.py, static/ front end (vanilla JS/SVG, vendored fonts)
 docs/screenshots/  demo screenshots
+scripts/           evaluate_studio.py (REPORT.md §6.4)
 tests/             brute-force correctness, LP half-integrality, flow, trap tightness, cost tree
 ```
+
+## License
+
+[MIT](LICENSE). The bundled fonts (Fraunces, IBM Plex) are under the SIL Open Font
+License; see [`aacp/web/static/fonts/OFL.txt`](aacp/web/static/fonts/OFL.txt).

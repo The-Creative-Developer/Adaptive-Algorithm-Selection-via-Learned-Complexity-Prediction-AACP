@@ -106,7 +106,7 @@ def labels(C: pd.DataFrame, times: pd.DataFrame | None = None,
     return y
 
 
-def penalty_of(task: str, data: "Data") -> float | None:
+def penalty_of(task: str, data: Data) -> float | None:
     if task in ("certified", "optimum"):
         return 10 * data.budget
     if task == "budgeted":

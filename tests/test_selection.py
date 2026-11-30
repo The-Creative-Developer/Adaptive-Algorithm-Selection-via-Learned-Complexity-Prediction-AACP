@@ -1,8 +1,8 @@
+import networkx as nx
 import numpy as np
 import pandas as pd
-import networkx as nx
 
-from aacp.costtree import CostSensitiveTree, CostSensitiveForest
+from aacp.costtree import CostSensitiveForest, CostSensitiveTree
 from aacp.features import ALL, compute_features
 
 
