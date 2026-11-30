@@ -2,6 +2,16 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **REPORT.md §6.6:** a walkthrough of the Learning tab's five panels, engineering
+  notes (one `Selector` class, which races are recorded, safe storage, background
+  jobs), and Learning-evaluation threats to validity in §7.
+- **`scripts/evaluate_learning.py`:** reproduces every §6.6 number from the committed
+  practice races (`reports/learning_races.jsonl.gz`) into
+  `reports/learning_eval.json`. `--collect N` races a fresh set.
+
 ## [1.2.0] — 2026-11-30 — retrain on your races
 
 ### Added

@@ -382,7 +382,8 @@ The selector is only useful if someone can hand it *their* problem. The interact
 custom problem, by drawing, generating, writing text or loading JSON. The system then
 reduces the problem, recommends an algorithm live with an explanation, races the
 portfolio, and verifies the result. This section describes the design and evaluates the
-live recommendation on problems that are not in the benchmark.
+live recommendation on problems that are not in the benchmark. A **Learning** tab then
+feeds those races back into the selector, and §6.6 measures whether that helps.
 
 ### 6.1 Custom problems by exact reduction (`aacp/problems.py`)
 
@@ -554,6 +555,13 @@ optimum. Most of the remaining regret comes from 2 failed picks.
   - A 21-step headless-browser walkthrough of the Studio. This walkthrough found two
     UI bugs, both now fixed: an overlay that blocked clicks on an empty canvas, and a
     header reflow that moved the canvas under the cursor while drawing.
+  - A 16-check walkthrough of the Learning tab: a Studio race is recorded, practice
+    races are collected, retraining runs, the evaluation and model panels appear, the
+    selector is switched, the Studio badge appears and disappears, the export downloads,
+    and the layout has no horizontal overflow on a phone-width screen. Re-running the
+    visualiser suite alongside it exposed a race condition. A slow trace response for
+    one algorithm could overwrite a newer one after a quick switch, and only the
+    latest request is now applied.
 
 ### 6.6 Learning from your races (`aacp/learning.py`, `aacp/web/learn.py`)
 
@@ -561,6 +569,40 @@ optimum. Most of the remaining regret comes from 2 failed picks.
 benchmark never shows. The demo's **Learning** tab closes that loop. Every complete
 Studio race, where all seven algorithms ran, is stored as a labelled example, and the
 selector can be retrained on the benchmark plus those races.
+
+**The tab.** It is laid out as five panels, in the order you use them:
+
+1. **Your race dataset.** Counts of complete and weighted races and the mix of problem
+   kinds, the twelve most recent races with their kernel size and winner, and where
+   the races are stored. A switch turns recording of Studio races on or off. **Export**
+   downloads every race as JSON Lines, and **Forget** deletes the races and the
+   retrained selector after a confirmation.
+2. **Collect practice races.** How many (5–100); vertex costs *weighted*, *mixed* or
+   *unit*; problem kinds *vertex cover* or *all three*; a budget of 1, 2 or 4 s per
+   algorithm. A progress bar names the race in progress and the last winner, and the
+   run can be cancelled. Races land in the dataset as they finish.
+3. **Retrain & evaluate.** The emphasis choice (1×, 3×, 10×) and one button. Training
+   runs in the background with a progress bar that names the stage, e.g.
+   "cross-validation fold 3 of 5". Below it is the switch that sets which selector the
+   Studio uses, *Benchmark selector* or *Retrained (N races)*, with a sentence saying
+   what live analysis is currently using.
+4. **Did it help?** A one-sentence verdict, then a table for the chosen goal: picks of
+   the winner, mean cost, failed picks and gap closed. Each cell reads before → after,
+   coloured green when better and red when worse, with rows for all, weighted and
+   unweighted races and the always-`bnb` and oracle references. The benchmark check
+   follows on one line. The verdict states plainly when retraining changed none of
+   the held-out picks, and warns that results are noisy below 30 races.
+5. **What the retrained selector learned.** For each goal, the features the retrained
+   regret tree splits on, with their share of its total regret reduction. Weight
+   features are highlighted, and a sentence says whether the tree uses them at all.
+   The full tree is printed below.
+
+Once the retrained selector is active, the Studio's consensus label carries a
+*retrained* badge, and analysis refreshes immediately. The Studio also stops
+discounting confidence on weighted problems (×0.85, §6.3), and drops its "trained on
+unit-cost graphs" warning, because the active selector has now seen weighted races.
+The choice survives a restart: the server retrains the selector from the stored races
+at start-up.
 
 **Design.**
 - **Labels.** `record_costs` applies the benchmark's own cost definitions to a race:
@@ -593,10 +635,31 @@ selector can be retrained on the benchmark plus those races.
      benchmark, with the races added to every training fold. It confirms that
      retraining did not cost performance on the original data.
 
+**Engineering.**
+- **One selector class.** The live model and the retrained model are the same
+  `Selector`. It is built from the benchmark alone, or from the benchmark plus races.
+  Built without races, it reproduces the earlier live model exactly: zero differences
+  in votes and confidence on 25 test graphs. Switching selectors therefore changes
+  only the training data.
+- **Only full races count.** A Studio race is recorded only if all seven algorithms
+  ran on a non-empty kernel. Otherwise the race would miss labels for the algorithms
+  that were left out.
+- **Safe storage.** Races are appended to a JSON Lines file under `AACP_STATE_DIR`
+  (default `.aacp-state/`; the Docker image uses a volume-ready `/app/.aacp-state`).
+  Writes are serialised by a lock. A line cut short by a crash is skipped on load, not
+  fatal. If the directory is read-only, the demo still works, but nothing persists.
+  Recording runs after a race has finished, and any error in it is caught, so it can
+  never break a race.
+- **Background jobs.** Collection and retraining run in threads, one of each at a
+  time, and the tab polls their progress. Live analysis keeps using the current
+  selector until the new one is fully trained, then switches at once.
+
 **Experiment.** I collected 60 weighted practice races (22 vertex cover, 25 independent
 set, 13 clique; 2 s budget per algorithm) and evaluated them with 5-fold CV at each
-emphasis. Costs are the mean PAR10 time ("prove optimal", "fastest optimum") or the
-mean ratio to the optimum ("best in 50 ms"):
+emphasis. The races are committed as `reports/learning_races.jsonl.gz`, and
+`scripts/evaluate_learning.py` reproduces every number in this section from them, to
+`reports/learning_eval.json`. Costs are the mean PAR10 time ("prove optimal", "fastest
+optimum") or the mean ratio to the optimum ("best in 50 ms"):
 
 | goal | policy | picks the winner | mean cost | failed picks | gap closed |
 |---|---|---|---|---|---|
@@ -679,8 +742,21 @@ slightly to 86.38% at 10×.
   - The 68 problems reuse the training generator families, so they are not a test of
     transfer to new kinds of graphs.
   - The confidence formula is hand-set rather than learned.
-  - The selector has never seen a weighted instance. The weighted results measure how
-    far unit-cost structure carries over, not a model trained for weights.
+  - The benchmark selector has never seen a weighted instance. The weighted results
+    measure how far unit-cost structure carries over, not a model trained for weights.
+    §6.6 retrains it on weighted races.
+- **Learning evaluation (§6.6).**
+  - **Same generators.** The 60 practice races come from the benchmark's generator
+    families with random costs added. They test adaptation to costs, not to new kinds
+    of graph.
+  - **Machine-specific labels.** Races are labelled by wall-clock time with a 2 s
+    budget on one machine, so the winners of close races would differ elsewhere.
+    Races recorded in the tab inherit this: they describe the machine they ran on.
+  - **Mostly the neighbour and runtime votes.** Most of the gain comes from those two
+    votes. 92% of a held-out race's nearest neighbours are other races, so the
+    retrained neighbour vote is close to a vote of past races alone. That works when
+    new problems resemble past races, but is not evidence that the trees learned the
+    effect of costs.
 
 ## 8. Future work
 
@@ -726,6 +802,13 @@ python -m aacp analyze
 ```bash
 python scripts/evaluate_studio.py
 ```
+
+```bash
+python scripts/evaluate_learning.py
+```
+
+The last command evaluates the committed races. Add `--collect 60` to race a fresh
+set first; its numbers will differ somewhat, because race timings vary.
 
 ```bash
 python -m aacp serve --open
