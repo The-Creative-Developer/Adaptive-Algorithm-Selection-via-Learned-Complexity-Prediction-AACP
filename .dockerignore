@@ -20,3 +20,4 @@ CHANGELOG.md
 Dockerfile
 .dockerignore
 render.yaml
+.aacp-state

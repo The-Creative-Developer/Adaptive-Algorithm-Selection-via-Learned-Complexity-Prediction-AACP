@@ -12,6 +12,8 @@ JSON API
   GET  /api/race/<id>   streaming status / results;   POST /api/race/<id>/cancel
   POST /api/trace       problem + {algorithm}           -> recorded run of one algorithm (visualiser)
   POST /api/trap        {k, noise, seed}                -> greedy-trap walkthrough
+  GET  /api/learning    recorded races, jobs, evaluation;  GET /api/learning/export (JSON lines)
+  POST /api/learning/{settings,collect,collect/cancel,retrain,activate,forget}
   GET  /api/findings    benchmark data behind the theory-vs-practice charts
   GET  /api/selection   selector evaluation table
 """
@@ -44,6 +46,7 @@ from ..algorithms.greedy import greedy_order
 from ..algorithms.lp import ilp
 from ..graphs import Spec, greedy_trap, make
 from ..problems import KINDS, ProblemError
+from .learn import LearningManager
 from .live import LiveModel, RaceManager, trace_problem
 from .scenarios import SCENARIOS
 
@@ -67,6 +70,7 @@ class Settings:
     AACP_MAX_NODES  largest accepted problem   (default 300)
     AACP_MAX_RACES  concurrent races           (default 2)
     AACP_MAX_BUDGET per-algorithm budget cap s (default 30)
+    AACP_STATE_DIR  recorded races, settings   (default ./.aacp-state)
     """
 
     def __init__(self, **over):
@@ -76,6 +80,7 @@ class Settings:
         self.max_nodes = over.get("max_nodes") or _env_int("AACP_MAX_NODES", MAX_NODES)
         self.max_races = over.get("max_races") or _env_int("AACP_MAX_RACES", 2)
         self.max_budget = float(over.get("max_budget") or _env_int("AACP_MAX_BUDGET", 30))
+        self.state_dir = Path(over.get("state_dir") or os.environ.get("AACP_STATE_DIR", ".aacp-state"))
 DEMO_TASKS = ("certified", "optimum", "budgeted")
 
 FAMILIES = {
@@ -161,6 +166,8 @@ class App:
         self._selection: dict | None = None
         self.races = RaceManager(self.settings.max_nodes, self.settings.max_races,
                                  self.settings.max_budget)
+        self.learning = LearningManager(self.data, self.live, self.settings.state_dir, self.settings.max_nodes)
+        self.races.on_complete = self.learning.record_race
 
     # ---------------------------------------------------------------- graphs
     def generate(self, body: dict) -> dict:
@@ -351,7 +358,8 @@ class App:
     def health(self) -> dict:
         running = sum(1 for j in self.races.jobs.values() if j["status"] == "running")
         return {"status": "ok", "version": __version__, "uptime_s": round(time.time() - self.started, 1),
-                "runtime_model_ready": self.live.ehm is not None, "races_running": running}
+                "runtime_model_ready": self.live.ehm is not None, "races_running": running,
+                "selector": self.live.active.name}
 
     def meta(self) -> dict:
         return _clean({
@@ -418,6 +426,20 @@ def make_handler(app: App):
                     return self._json(app.selection())
                 if path.startswith("/api/race/"):
                     return self._json(app.races.get(path.rsplit("/", 1)[1]))
+                if path == "/api/learning":
+                    return self._json(app.learning.status())
+                if path == "/api/learning/export":
+                    body = app.learning.export().encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.send_header("Content-Disposition", 'attachment; filename="aacp-races.jsonl"')
+                    self.send_header("Content-Length", str(len(body)))
+                    for k, v in SECURITY_HEADERS.items():
+                        self.send_header(k, v)
+                    self.end_headers()
+                    if self.command != "HEAD":
+                        self.wfile.write(body)
+                    return None
             except ProblemError as e:
                 return self._json({"error": str(e)}, 404)
             except Exception as e:  # pragma: no cover
@@ -439,7 +461,13 @@ def make_handler(app: App):
         def do_POST(self):
             routes = {"/api/generate": app.generate, "/api/parse": app.parse,
                       "/api/layout": app.layout, "/api/analyze": app.analyze,
-                      "/api/race": app.race, "/api/trap": app.trap, "/api/trace": app.trace}
+                      "/api/race": app.race, "/api/trap": app.trap, "/api/trace": app.trace,
+                      "/api/learning/settings": app.learning.set_settings,
+                      "/api/learning/collect": app.learning.collect,
+                      "/api/learning/collect/cancel": lambda _b: app.learning.cancel_collect(),
+                      "/api/learning/retrain": app.learning.retrain,
+                      "/api/learning/activate": app.learning.activate,
+                      "/api/learning/forget": app.learning.forget}
             fn = routes.get(self.path)
             if fn is None and self.path.startswith("/api/race/") and self.path.endswith("/cancel"):
                 jid = self.path.split("/")[3]

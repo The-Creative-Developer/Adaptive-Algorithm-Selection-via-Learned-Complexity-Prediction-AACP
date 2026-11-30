@@ -2,6 +2,49 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org).
 
+## [1.2.0] — 2026-11-30 — retrain on your races
+
+### Added
+- **Learning tab:** the selector can learn from the problems you race.
+  - **Recording:** every Studio race of all seven algorithms is stored as a labelled
+    example in `AACP_STATE_DIR` (default `.aacp-state/`). It can be switched off,
+    exported as `.jsonl` (`GET /api/learning/export`) or forgotten.
+  - **Practice races:** a background collector generates and races random problems
+    (weighted, mixed or unit costs; one or all three problem kinds), with progress
+    and cancel.
+  - **Retraining:** benchmark plus races, with races weighted 1×, 3× or 10×, and three
+    new vertex-cost features (`w_cv`, `w_deg_corr`, `w_max_ratio`).
+  - **Honest evaluation:** before you switch, k-fold cross-validation on the races
+    compares old and new selectors by accuracy, PAR10 cost, failed picks and gap
+    closed (for all / weighted / unweighted races). A benchmark check confirms nothing
+    was lost on the original data. Below 30 races the tab warns that results are noisy.
+  - **Switching:** choose the active selector. The Studio marks retrained picks with a
+    badge and stops discounting confidence on weighted problems once the selector has
+    seen weighted races. The choice persists across restarts.
+- **`aacp/learning.py`:** race records, label costs that match the benchmark's
+  definitions, the retrainable `Selector` (it reproduces the previous live model
+  exactly when there are no races), and the evaluation.
+- **Endpoints:** `GET /api/learning` and `POST /api/learning/{settings,collect,
+  collect/cancel,retrain,activate,forget}`. `/healthz` reports the active selector.
+- **REPORT.md §6.6:** on 60 weighted practice races, retraining at 3× removed every
+  failed pick (5 → 0 for "fastest optimum", 8 → 0 for "best in 50 ms") and closed
+  71–98% of the gap to the oracle, with no loss on the benchmark. The gain comes from
+  the runtime-model and similar-graphs votes, not the trees.
+- **Tests** (`tests/test_learning.py`): weight features, label costs, the race store
+  (including torn writes), selector equivalence and the full API flow. Tests now use a
+  temporary state directory.
+
+### Changed
+- **Docker:** the image sets `AACP_STATE_DIR=/app/.aacp-state` and creates it, so a
+  named volume (`-v aacp-state:/app/.aacp-state`) keeps races across restarts.
+- **Tab numbering:** Learning is §3, and Findings, Selector, Trap and Portfolio are now
+  §4–§7.
+
+### Fixed
+- **Visualiser:** a slow trace response for one algorithm could overwrite a newer one
+  after a quick switch (for example, via a race row's "▶ watch" button). Only the
+  latest request is now applied.
+
 ## [1.1.0] — 2026-11-30 — algorithm visualiser
 
 ### Added

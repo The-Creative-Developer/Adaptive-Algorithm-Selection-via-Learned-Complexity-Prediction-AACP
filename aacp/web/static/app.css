@@ -691,3 +691,24 @@ table.hist td { padding: 5px 4px; border-bottom: 1px solid var(--rule); }
 .vis-link { margin-left: 8px; font: 500 11px "IBM Plex Sans", sans-serif; border: 1px solid var(--rule-strong); background: var(--paper); color: var(--ink-2); border-radius: 999px; padding: 2px 8px; cursor: pointer; }
 .vis-link:hover { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 1000px) { .vis-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* -------------------------------------------------------------- learning */
+.learn-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; margin-bottom: 18px; }
+.learn-kpis { display: flex; gap: 22px; flex-wrap: wrap; margin: 2px 0 14px; }
+.learn-kpis div { display: grid; }
+.learn-kpis b { font: 600 26px/1.1 "Fraunces", serif; }
+.learn-kpis div.wide { flex-basis: 100%; }
+.learn-kpis div.wide b { font-size: 16px; line-height: 1.35; }
+.learn-kpis span { font-size: 11.5px; color: var(--ink-3); }
+.ln-recent { margin-top: 12px; max-height: 240px; }
+.ln-progress { margin-top: 12px; }
+.pbar { height: 8px; border-radius: 5px; background: var(--paper-2); border: 1px solid var(--rule); overflow: hidden; }
+.pbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .5s; }
+.ln-progress p { margin: 6px 0 0; color: var(--ink-2); }
+.ln-verdict { font: 400 18px/1.45 "Fraunces", Georgia, serif; margin: 4px 0 12px; }
+.ln-eval td b.up { color: var(--good); }
+.ln-eval td b.down, .down { color: var(--accent); }
+.ln-tree { font: 12px/1.5 "IBM Plex Mono", monospace; background: var(--paper-2); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; overflow-x: auto; max-height: 360px; }
+.schip.wf { background: color-mix(in srgb, var(--good) 22%, transparent); border-color: var(--good); font-weight: 600; }
+.sel-badge { font: 600 10px "IBM Plex Mono", monospace; letter-spacing: .04em; text-transform: none; color: var(--good); border: 1px solid var(--good); border-radius: 5px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; display: inline-block; vertical-align: 1px; }
+@media (max-width: 1100px) { .learn-grid { grid-template-columns: minmax(0, 1fr); } }

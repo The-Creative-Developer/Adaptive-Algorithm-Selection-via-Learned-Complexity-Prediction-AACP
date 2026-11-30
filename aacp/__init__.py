@@ -5,4 +5,4 @@ LP-based and flow-based algorithms is benchmarked on structurally controlled
 instances; an interpretable model learns which one to run per instance.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
