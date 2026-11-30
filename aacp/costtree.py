@@ -16,7 +16,7 @@ node via prefix sums over instances sorted by each feature.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -29,8 +29,8 @@ class _Node:
     id: int = -1                         # pre-order index, assigned after fitting
     feature: int = -1
     threshold: float = 0.0
-    left: "_Node | None" = None
-    right: "_Node | None" = None
+    left: _Node | None = None
+    right: _Node | None = None
 
     @property
     def leaf(self) -> bool:
@@ -47,7 +47,7 @@ class CostSensitiveTree:
         self.rng = np.random.default_rng(random_state)
 
     # ---------------------------------------------------------------- fit
-    def fit(self, X: pd.DataFrame, C: pd.DataFrame) -> "CostSensitiveTree":
+    def fit(self, X: pd.DataFrame, C: pd.DataFrame) -> CostSensitiveTree:
         self.feature_names_ = list(X.columns)
         self.classes_ = list(C.columns)
         Xv = X.to_numpy(float)
@@ -143,7 +143,7 @@ class CostSensitiveTree:
             node = node.left if left else node.right
         a = int(np.argmin(node.cost))
         return {"steps": steps, "leaf": node.id, "choice": self.classes_[a],
-                "leaf_n": node.n, "leaf_cost": dict(zip(self.classes_, map(float, node.cost)))}
+                "leaf_n": node.n, "leaf_cost": dict(zip(self.classes_, map(float, node.cost), strict=True))}
 
     def to_dict(self) -> dict:
         def rec(node):
@@ -209,7 +209,7 @@ class CostSensitiveForest:
         self.classes_ = list(C.columns)
         self.trees_ = []
         n = len(X)
-        for b in range(self.n_estimators):
+        for _ in range(self.n_estimators):
             idx = rng.integers(0, n, n)
             t = CostSensitiveTree(random_state=int(rng.integers(1 << 31)), **self.kw)
             self.trees_.append(t.fit(X.iloc[idx], C.iloc[idx]))

@@ -1,22 +1,62 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "aacp"
-version = "0.1.0"
-description = "Adaptive Algorithm Selection via Learned Complexity Prediction (Minimum Vertex Cover case study)"
+dynamic = ["version"]
+description = "Adaptive Algorithm Selection via Learned Complexity Prediction: per-instance algorithm selection for vertex cover, independent set and clique"
+readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "networkx", "pandas", "scikit-learn", "matplotlib", "tabulate"]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "networkx>=3.2",
+    "pandas>=2.1",
+    "scikit-learn>=1.4",
+    "matplotlib>=3.8",
+    "tabulate>=0.9",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Intended Audience :: Education",
+]
 
 [project.optional-dependencies]
-test = ["pytest"]
+dev = ["pytest>=7", "ruff==0.16.9"]
+
+[project.scripts]
+aacp = "aacp.__main__:main"
+
+[project.urls]
+Repository = "https://github.com/The-Creative-Developer/Adaptive-Algorithm-Selection-via-Learned-Complexity-Prediction-AACP"
 
 [tool.setuptools]
 packages = ["aacp", "aacp.algorithms", "aacp.web"]
+
+[tool.setuptools.dynamic]
+version = { attr = "aacp.__version__" }
 
 [tool.setuptools.package-data]
 "aacp.web" = ["static/*", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["build", "dist"]
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle, bugbear, import order, pyupgrade
+select = ["E", "F", "W", "B", "I", "UP"]
+# deliberate style: long tables/docstrings, compact `a; b` statements, math names (I, l)
+ignore = ["E501", "E702", "E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/aacp/benchmark.py" = ["E402"]  # thread-count env vars must be set before numpy is imported

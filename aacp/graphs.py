@@ -22,7 +22,7 @@ that index-based tie-breaking cannot exploit construction order.
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 
 import networkx as nx
 
@@ -159,7 +159,7 @@ def default_specs(scale: float = 1.0, seed: int = 0, n_range=(30, 200)) -> list[
         grid.append(("sbm", {"blocks": blocks, "pin": pin, "pout": pout}))
     specs = []
     for fam, params in grid:
-        for r in range(reps):
+        for _ in range(reps):
             sd = rng.randrange(1 << 30)
             n = rng.randint(*n_range)
             if fam == "trap":
@@ -167,7 +167,7 @@ def default_specs(scale: float = 1.0, seed: int = 0, n_range=(30, 200)) -> list[
             specs.append(Spec(fam, n, tuple(sorted(params.items())), sd))
     for k in (8, 12, 16, 24, 32, 40):
         for noise in (0.0, 0.01, 0.03, 0.08):
-            for r in range(max(1, reps // 3)):
+            for _ in range(max(1, reps // 3)):
                 sd = rng.randrange(1 << 30)
                 G_n = greedy_trap(k, 0.0, 0).number_of_nodes()
                 specs.append(Spec("trap", G_n, (("k", k), ("noise", noise)), sd))

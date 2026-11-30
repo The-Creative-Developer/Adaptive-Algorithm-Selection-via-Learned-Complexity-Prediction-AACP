@@ -1,9 +1,10 @@
-"""Command line entry point.
+"""AACP command line (installed as `aacp`; `python -m aacp` works too).
 
-    python -m aacp benchmark [--scale 2 --budget 5]   # run portfolio -> data/
-    python -m aacp analyze   [--data data --out reports]
-    python -m aacp select    --graph edges.txt        # pick an algorithm for a new graph
-    python -m aacp serve     [--port 8000 --open]     # interactive demo in the browser
+    aacp serve      [--port 8000 --open]       interactive demo in the browser
+    aacp select     --graph edges.txt          pick and run an algorithm for one graph
+    aacp benchmark  [--scale 2 --budget 5]     run the portfolio -> data/
+    aacp analyze    [--data data --out reports] regenerate reports/ from data/
+    aacp --version
 """
 
 from __future__ import annotations
@@ -17,6 +18,10 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
+        return
+    if argv[0] in ("-V", "--version"):
+        from . import __version__
+        print(f"aacp {__version__}")
         return
     cmd, rest = argv[0], argv[1:]
     if cmd == "benchmark":
@@ -39,8 +44,9 @@ def main(argv=None):
         ap.add_argument("--task", default="certified",
                         choices=["certified", "optimum", "budgeted", "approx"])
         a = ap.parse_args(rest)
-        from .selector import AlgorithmSelector
         import networkx as nx
+
+        from .selector import AlgorithmSelector
         G = nx.convert_node_labels_to_integers(nx.read_edgelist(a.graph, nodetype=str))
         sel = AlgorithmSelector.train(a.data, task=a.task)
         name, why = sel.explain(G)

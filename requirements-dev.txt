@@ -1,0 +1,4 @@
+# tests and linting
+-r requirements.txt
+pytest>=7
+ruff==0.16.9

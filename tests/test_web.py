@@ -142,3 +142,45 @@ def test_generate_trap_and_findings(base):
     assert len(t["greedy_order"]) == sum(12 // i for i in range(2, 13))
     f = json.loads(get(base + "/api/findings")[2])
     assert f["n_instances"] == 648 and f["bnb"]["rho"]["above_lp"] > f["bnb"]["rho"]["k"]
+
+
+def test_healthz_head_and_security_headers(base):
+    code, ctype, body = get(base + "/healthz")
+    h = json.loads(body)
+    from aacp import __version__
+    assert code == 200 and h["status"] == "ok" and h["version"] == __version__
+    assert h["runtime_model_ready"] is True and h["races_running"] >= 0
+    assert json.loads(get(base + "/api/meta")[2])["version"] == __version__
+    host, port = base.rsplit("/", 1)[1].split(":")
+    c = http.client.HTTPConnection(host, int(port))
+    c.request("HEAD", "/")
+    r = c.getresponse()
+    assert r.status == 200 and r.read() == b"" and int(r.getheader("Content-Length")) > 0
+    csp = r.getheader("Content-Security-Policy")
+    assert "script-src 'self'" in csp and r.getheader("X-Content-Type-Options") == "nosniff"
+    assert r.getheader("Server").startswith(f"AACP/{__version__}")
+
+
+def test_settings_from_environment(monkeypatch):
+    from aacp.web.server import Settings
+    monkeypatch.setenv("PORT", "9123")
+    monkeypatch.setenv("AACP_HOST", "0.0.0.0")
+    monkeypatch.setenv("AACP_MAX_RACES", "5")
+    s = Settings()
+    assert (s.port, s.host, s.max_races) == (9123, "0.0.0.0", 5)
+    assert Settings(port=7000, host="127.0.0.1").port == 7000  # flags win over the environment
+    monkeypatch.setenv("AACP_MAX_NODES", "lots")
+    with pytest.raises(SystemExit, match="AACP_MAX_NODES"):
+        Settings()
+
+
+def test_missing_data_has_clear_error(tmp_path):
+    with pytest.raises(SystemExit, match="benchmark data not found"):
+        App(tmp_path)
+
+
+def test_cli_version(capsys):
+    from aacp import __version__
+    from aacp.__main__ import main
+    main(["--version"])
+    assert capsys.readouterr().out.strip() == f"aacp {__version__}"

@@ -25,7 +25,8 @@ import networkx as nx
 
 from .common import Deadline, Result
 from .flow import Dinic, two_coloring
-from .lp import ilp as _ilp, lp_round as _lp_round
+from .lp import ilp as _ilp
+from .lp import lp_round as _lp_round
 from .td_dp import td_dp as _td_dp
 
 EPS = 1e-9

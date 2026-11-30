@@ -21,10 +21,11 @@ import argparse
 import json
 import math
 import mimetypes
+import os
+import signal
 import threading
 import time
 import webbrowser
-from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,19 +35,46 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from .. import __version__
 from .. import selection as S
-from ..algorithms import EXACT, PORTFOLIO, Deadline, Timeout, is_vertex_cover
+from ..algorithms import EXACT, PORTFOLIO, Deadline
 from ..algorithms.common import harmonic
 from ..algorithms.greedy import greedy_order
 from ..algorithms.lp import ilp
-from ..features import compute_features
 from ..graphs import Spec, greedy_trap, make
 from ..problems import KINDS, ProblemError
 from .live import LiveModel, RaceManager
 from .scenarios import SCENARIOS
 
 STATIC = Path(__file__).parent / "static"
-MAX_NODES = 300
+MAX_NODES = 300  # default; see Settings
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        raise SystemExit(f"environment variable {name} must be an integer") from None
+
+
+class Settings:
+    """Runtime configuration: command-line flags override environment variables.
+
+    AACP_HOST       bind address              (default 127.0.0.1; the Docker image uses 0.0.0.0)
+    PORT/AACP_PORT  port                       (default 8000; PORT is what hosting platforms set)
+    AACP_DATA       benchmark data directory   (default ./data)
+    AACP_MAX_NODES  largest accepted problem   (default 300)
+    AACP_MAX_RACES  concurrent races           (default 2)
+    AACP_MAX_BUDGET per-algorithm budget cap s (default 30)
+    """
+
+    def __init__(self, **over):
+        self.host = over.get("host") or os.environ.get("AACP_HOST", "127.0.0.1")
+        self.port = over.get("port") or _env_int("PORT", _env_int("AACP_PORT", 8000))
+        self.data = Path(over.get("data") or os.environ.get("AACP_DATA", "data"))
+        self.max_nodes = over.get("max_nodes") or _env_int("AACP_MAX_NODES", MAX_NODES)
+        self.max_races = over.get("max_races") or _env_int("AACP_MAX_RACES", 2)
+        self.max_budget = float(over.get("max_budget") or _env_int("AACP_MAX_BUDGET", 30))
 DEMO_TASKS = ("certified", "optimum", "budgeted")
 
 FAMILIES = {
@@ -116,13 +144,22 @@ def _layout(G: nx.Graph) -> list[list[float]]:
 
 
 class App:
-    def __init__(self, datadir: Path):
+    def __init__(self, datadir: Path, settings: Settings | None = None):
+        self.settings = settings or Settings(data=datadir)
         self.datadir = Path(datadir)
+        if not (self.datadir / "runs.csv").exists():
+            raise SystemExit(
+                f"benchmark data not found in {self.datadir.resolve()}: run from the repository root, "
+                "pass --data DIR, or set AACP_DATA (regenerate it with `aacp benchmark`)")
+        self.started = time.time()
         self.data = S.load(self.datadir)
         self.trees = {t: S.fit_cost_tree(self.data, t, "structural", depth=3)[0]
                       for t in DEMO_TASKS}
         self.live = LiveModel(self.data, self.trees)
-        self.races = RaceManager(MAX_NODES)
+        self._findings: dict | None = None
+        self._selection: dict | None = None
+        self.races = RaceManager(self.settings.max_nodes, self.settings.max_races,
+                                 self.settings.max_budget)
 
     # ---------------------------------------------------------------- graphs
     def generate(self, body: dict) -> dict:
@@ -148,8 +185,8 @@ class App:
 
     def layout(self, body: dict) -> dict:
         n = int(body.get("n", 0))
-        if not 0 < n <= MAX_NODES:
-            raise ValueError(f"layout needs 1..{MAX_NODES} vertices")
+        if not 0 < n <= self.settings.max_nodes:
+            raise ValueError(f"layout needs 1..{self.settings.max_nodes} vertices")
         G = nx.Graph()
         G.add_nodes_from(range(n))
         G.add_edges_from((int(u), int(v)) for u, v in body.get("edges", []) if int(u) != int(v))
@@ -188,7 +225,7 @@ class App:
                         try:
                             wv = float(tok)
                         except ValueError:
-                            raise ValueError(f"line {no}: cannot read {tok!r} (use a number, 'require' or 'forbid')")
+                            raise ValueError(f"line {no}: cannot read {tok!r} (use a number, 'require' or 'forbid')") from None
                         if not wv > 0:
                             raise ValueError(f"line {no}: weights must be positive")
                         weights[v] = wv
@@ -204,8 +241,8 @@ class App:
                 raise ValueError(f"line {no}: expected 'u v' for an edge or 'name: weight' for a vertex")
         if not order:
             raise ValueError("nothing to read: write one edge 'u v' per line")
-        if len(order) > MAX_NODES:
-            raise ValueError(f"{len(order)} vertices: the studio accepts at most {MAX_NODES}")
+        if len(order) > self.settings.max_nodes:
+            raise ValueError(f"{len(order)} vertices: the studio accepts at most {self.settings.max_nodes}")
         n = len(order)
         E = sorted(edges)
         G = nx.Graph(); G.add_nodes_from(range(n)); G.add_edges_from(E)
@@ -214,7 +251,7 @@ class App:
                 "require": sorted(require), "forbid": sorted(forbid), "layout": _layout(G)}
 
     def analyze(self, body: dict) -> dict:
-        return self.live.analyze(body, MAX_NODES)
+        return self.live.analyze(body, self.settings.max_nodes)
 
     def race(self, body: dict) -> dict:
         return self.races.start(body)
@@ -239,8 +276,12 @@ class App:
                 "ratio": len(order) / len(opt_cover), "bound": harmonic(k) - 1}
 
     # -------------------------------------------------------------- findings
-    @lru_cache(maxsize=1)
     def findings(self) -> dict:
+        if self._findings is None:
+            self._findings = self._build_findings()
+        return self._findings
+
+    def _build_findings(self) -> dict:
         inst = pd.read_csv(self.datadir / "instances.csv")
         runs = pd.read_csv(self.datadir / "runs.csv").merge(inst, on="instance")
         runs["ok"] = runs["status"].eq("ok")
@@ -293,29 +334,50 @@ class App:
                                for f in ("clustering", "assortativity", "deg_cv")}},
         })
 
-    @lru_cache(maxsize=1)
     def selection(self) -> dict:
+        if self._selection is None:
+            self._selection = self._build_selection()
+        return self._selection
+
+    def _build_selection(self) -> dict:
         p = self.datadir.parent / "reports" / "selection_results.csv"
         rows = pd.read_csv(p).to_dict("records") if p.exists() else []
         return _clean({"results": rows})
+
+    def health(self) -> dict:
+        running = sum(1 for j in self.races.jobs.values() if j["status"] == "running")
+        return {"status": "ok", "version": __version__, "uptime_s": round(time.time() - self.started, 1),
+                "runtime_model_ready": self.live.ehm is not None, "races_running": running}
 
     def meta(self) -> dict:
         return _clean({
             "algorithms": ALGO_INFO, "families": FAMILIES, "presets": PRESETS,
             "kinds": KINDS, "scenarios": SCENARIOS,
-            "tasks": list(DEMO_TASKS), "max_nodes": MAX_NODES,
+            "tasks": list(DEMO_TASKS), "max_nodes": self.settings.max_nodes,
+            "version": __version__,
             "trees": {t: tr.to_dict() for t, tr in self.trees.items()},
             "budget_ms": S.TAU * 1000,
         })
 
 
 # --------------------------------------------------------------------- server
+# Everything is served from this origin; inline style attributes are used for
+# computed widths/colours, so style-src needs 'unsafe-inline' (scripts do not).
+SECURITY_HEADERS = {
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
+                                "base-uri 'none'; form-action 'none'"),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "AACP/0.1"
+        server_version = f"AACP/{__version__}"
 
         def log_message(self, fmt, *args):  # quieter console: skip assets and race polling
-            if not str(args[0]).startswith(("GET /static", "GET /fonts", "GET /api/race/")):
+            if not str(args[0]).startswith(("GET /static", "GET /fonts", "GET /api/race/", "GET /healthz")):
                 super().log_message(fmt, *args)
 
         def handle_one_request(self):
@@ -330,8 +392,11 @@ def make_handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store" if ctype.startswith("application/json")
                              else "max-age=300")
+            for k, v in SECURITY_HEADERS.items():
+                self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":  # HEAD: same status and headers, no body
+                self.wfile.write(body)
 
         def _json(self, obj, code=200):
             self._send(code, json.dumps(_clean(obj)).encode(), "application/json")
@@ -339,6 +404,8 @@ def make_handler(app: App):
         def do_GET(self):
             path = self.path.split("?", 1)[0]
             try:
+                if path == "/healthz":
+                    return self._json(app.health())
                 if path == "/api/meta":
                     return self._json(app.meta())
                 if path == "/api/findings":
@@ -361,6 +428,9 @@ def make_handler(app: App):
             if ctype.startswith("text/") or ctype.endswith("javascript"):
                 ctype += "; charset=utf-8"
             self._send(200, f.read_bytes(), ctype)
+
+        def do_HEAD(self):  # uptime monitors and some platforms probe with HEAD
+            self.do_GET()
 
         def do_POST(self):
             routes = {"/api/generate": app.generate, "/api/parse": app.parse,
@@ -386,30 +456,40 @@ def make_handler(app: App):
     return Handler
 
 
-def serve(datadir="data", host="127.0.0.1", port=8000, open_browser=False):
-    print("training selector trees on", datadir, "...", flush=True)
-    app = App(Path(datadir))
-    httpd = ThreadingHTTPServer((host, port), make_handler(app))
-    url = f"http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{httpd.server_address[1]}/"
+def serve(settings: Settings, open_browser: bool = False):
+    print(f"AACP {__version__}: training selector trees on {settings.data} ...", flush=True)
+    app = App(settings.data, settings)
+    httpd = ThreadingHTTPServer((settings.host, settings.port), make_handler(app))
+    httpd.daemon_threads = True
+    shown = "localhost" if settings.host in ("127.0.0.1", "0.0.0.0") else settings.host
+    url = f"http://{shown}:{httpd.server_address[1]}/"
     print(f"AACP demo running at {url}  (Ctrl+C to stop)", flush=True)
+
+    def stop(signum, _frame):  # SIGTERM from `docker stop` / the platform: finish cleanly
+        print(f"received signal {signum}, shutting down", flush=True)
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, stop)
     if open_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nbye")
+        pass
     finally:
         httpd.server_close()
+        print("bye", flush=True)
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="AACP interactive demo")
-    ap.add_argument("--data", type=Path, default=Path("data"))
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8000)
+    ap = argparse.ArgumentParser(prog="aacp serve", description="AACP interactive demo",
+                                 epilog="Flags override the AACP_* / PORT environment variables.")
+    ap.add_argument("--data", type=Path, help="benchmark data directory (env AACP_DATA, default ./data)")
+    ap.add_argument("--host", help="bind address (env AACP_HOST, default 127.0.0.1)")
+    ap.add_argument("--port", type=int, help="port (env PORT or AACP_PORT, default 8000)")
     ap.add_argument("--open", action="store_true", help="open a browser tab")
     a = ap.parse_args(argv)
-    serve(a.data, a.host, a.port, a.open)
+    serve(Settings(data=a.data, host=a.host, port=a.port), a.open)
 
 
 if __name__ == "__main__":

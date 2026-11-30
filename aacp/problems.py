@@ -63,7 +63,7 @@ class Problem:
     labels: list[str] | None = None
 
     @classmethod
-    def from_json(cls, d: dict, max_nodes: int = 300) -> "Problem":
+    def from_json(cls, d: dict, max_nodes: int = 300) -> Problem:
         kind = d.get("kind", "vertex_cover")
         if kind not in KINDS:
             raise ProblemError(f"unknown problem kind {kind!r}")

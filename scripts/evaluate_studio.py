@@ -15,14 +15,14 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd()))
-from aacp import selection as S                      # noqa: E402
-from aacp.algorithms import Deadline, Timeout       # noqa: E402
-from aacp.algorithms.weighted import solve, cover_weight  # noqa: E402
-from aacp.graphs import Spec, make                   # noqa: E402
+from aacp import selection as S  # noqa: E402
+from aacp.algorithms import Deadline, Timeout  # noqa: E402
+from aacp.algorithms.weighted import cover_weight, solve  # noqa: E402
+from aacp.graphs import Spec, make  # noqa: E402
 from aacp.problems import Problem, ProblemError, reduce  # noqa: E402
-from aacp.web.live import LiveModel, DEMO_TASKS, RACE_ORDER  # noqa: E402
-from aacp.web.scenarios import SCENARIOS             # noqa: E402
-from aacp.web.server import PRESETS                  # noqa: E402
+from aacp.web.live import DEMO_TASKS, RACE_ORDER, LiveModel  # noqa: E402
+from aacp.web.scenarios import SCENARIOS  # noqa: E402
+from aacp.web.server import PRESETS  # noqa: E402
 
 BUDGET = 3.0
 data = S.load("data")
@@ -111,7 +111,7 @@ def cost(row, task, alg):
 summary = {}
 for task in ("certified", "optimum"):
     sc = [r for r in rows if not r["trivial"] and task in r["winners"] and task in r]
-    def acc(src):
+    def acc(src, task=task, sc=sc):
         return sum(r[task].get(src) == r["winners"][task] for r in sc) / len(sc)
     sbs = sum(r["winners"][task] == "bnb" for r in sc) / len(sc)
     hi = [r for r in sc if r[task]["confidence"] >= 0.6]

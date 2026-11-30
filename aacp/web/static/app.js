@@ -244,6 +244,7 @@
   async function boot() {
     initTheme(); initTabs(); initTrap();
     try { S.meta = await api("/api/meta"); } catch (e) { toast("Server not reachable: " + e.message, "err"); return; }
+    $("#appVersion").textContent = S.meta.version ? "v" + S.meta.version : "";
     window.Studio.init(S.meta);
     window.addEventListener("aacp:analysis", () => { if (S.treeSvgReady) drawTree(); });
   }
