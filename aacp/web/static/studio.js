@@ -441,7 +441,7 @@
       return `<div class="vote${v.choice === pick ? " agree" : ""}"><span class="vsrc">${esc(v.label)}</span><b style="color:${algoColor(v.choice)}">${esc(v.choice)}</b><span class="vdet">${detail}</span></div>`;
     };
     let html = `<div class="consensus">
-        <div class="pick-label">Best bet for “${esc(TASKS[st.task].label)}”</div>
+        <div class="pick-label">Best bet for “${esc(TASKS[st.task].label)}”${a.selector && a.selector.name === "retrained" ? ` <span class="sel-badge" title="Selector retrained on ${a.selector.n_races} of your races (Learning tab)">retrained</span>` : ""}</div>
         <div class="pick-row"><div class="pick" style="color:${algoColor(pick)}">${pick}</div>
           <div class="conf" title="65% vote agreement + 35% leaf purity, discounted when extrapolating"><div class="conf-n">${conf}%</div><div class="conf-bar"><i style="width:${conf}%"></i></div><div class="conf-l">confidence</div></div></div>
         <div class="pick-sub"><span class="unit-badge">Unit ${info.unit}</span>${esc(ALGO_NAMES[pick])} · <span class="muted">${esc(info.bound)}</span></div>
@@ -649,6 +649,7 @@
     initCanvas(); initControls();
     changed(false); renderHistory();
     window.addEventListener("aacp:analysis", renderHistory);
+    window.addEventListener("aacp:selector", () => scheduleAnalysis());  // Learning tab switched selectors
     // a friendly start: the patch-plan scenario shows costs, constraints and reductions at once
     const first = meta.scenarios.find((s) => s.id === "patching");
     if (first) { st.quietLoad = true; $("#scenario").value = first.id; $("#scenario").dispatchEvent(new Event("change")); }

@@ -41,7 +41,9 @@ cover, and recommends an algorithm live from three votes: the regret tree, a run
 model and the nearest benchmark graphs. On 68 fresh problems, the live consensus closes
 99.96% of the gap to a per-problem oracle on the "prove optimal" goal, with no failed
 picks. All of its errors occur on weighted problems, which the unit-cost training data
-does not cover.
+does not cover. Retraining on 60 weighted practice races (§6.6) removes every
+failed pick and raises the gap closed on those races to 71–98%, with no loss on the
+benchmark.
 
 ---
 
@@ -546,12 +548,115 @@ optimum. Most of the remaining regret comes from 2 failed picks.
   and complement-graph size are checked, all with readable errors. Static files are
   protected against path traversal, and user-supplied labels are HTML-escaped.
 - **Testing.**
-  - 35 automated tests, including brute-force checks of every weighted algorithm and
+  - 55 automated tests, including brute-force checks of every weighted algorithm and
     every problem reduction, and server tests for analysis, streaming, cancellation and
     parsing.
   - A 21-step headless-browser walkthrough of the Studio. This walkthrough found two
     UI bugs, both now fixed: an overlay that blocked clicks on an empty canvas, and a
     header reflow that moved the canvas under the cursor while drawing.
+
+### 6.6 Learning from your races (`aacp/learning.py`, `aacp/web/learn.py`)
+
+§6.4 found that every live miss was on a weighted problem, a case the unit-cost
+benchmark never shows. The demo's **Learning** tab closes that loop. Every complete
+Studio race, where all seven algorithms ran, is stored as a labelled example, and the
+selector can be retrained on the benchmark plus those races.
+
+**Design.**
+- **Labels.** `record_costs` applies the benchmark's own cost definitions to a race:
+  - **prove optimal:** the time if the algorithm proved optimality, else the 50 s
+    PAR10 penalty;
+  - **fastest optimum:** the time if it reached the proven optimal weight;
+  - **best in 50 ms:** the ratio to the optimum, with penalty 3 for no answer.
+
+  Races where nothing was proved optimal in the budget give no "optimum" or "ratio"
+  label, exactly as for the benchmark's best-known rows.
+- **Features.** Three weight features describe the kernel's vertex costs:
+  - `w_cv`, the coefficient of variation;
+  - `w_deg_corr`, the cost–degree correlation;
+  - `w_max_ratio`, max/mean.
+
+  On unit-cost graphs they are 0, 0 and 1, so the benchmark rows need no rerun.
+- **Emphasis.** Each race counts 1, 3 or 10 times as much as a benchmark graph. The
+  weight applies in the regret trees' cost sums and as a sample weight in the runtime
+  model.
+- **Practice races.** Racing dozens of problems by hand is slow. A background collector
+  generates random problems from the structural families (excluding the trap; n 25–80;
+  vertex cover, independent set or clique; costs 1–10) and races all seven algorithms
+  on each.
+- **Evaluation.** Retraining always reports two checks before you switch to the new
+  selector:
+  1. **k-fold cross-validation over the races.** Each race is predicted by a selector
+     trained on the benchmark plus the *other* races, so no race is predicted by a
+     model that saw it. "Before" is the benchmark-only selector.
+  2. **A benchmark check.** This is the §5.1 5-fold CV of the regret tree on the
+     benchmark, with the races added to every training fold. It confirms that
+     retraining did not cost performance on the original data.
+
+**Experiment.** I collected 60 weighted practice races (22 vertex cover, 25 independent
+set, 13 clique; 2 s budget per algorithm) and evaluated them with 5-fold CV at each
+emphasis. Costs are the mean PAR10 time ("prove optimal", "fastest optimum") or the
+mean ratio to the optimum ("best in 50 ms"):
+
+| goal | policy | picks the winner | mean cost | failed picks | gap closed |
+|---|---|---|---|---|---|
+| prove optimal | always `bnb` | 51.7% | 38.1 ms | 0 | 0% |
+| | benchmark selector | 65.0% | 21.0 ms | 0 | 58.6% |
+| | retrained, 1× | 73.3% | 16.9 ms | 0 | 72.7% |
+| | **retrained, 3×** | 70.0% | 17.5 ms | 0 | 70.7% |
+| | retrained, 10× | 70.0% | 17.5 ms | 0 | 70.7% |
+| | oracle | 100% | 8.9 ms | 0 | 100% |
+| fastest optimum | always `bnb` | 40.0% | 38.1 ms | 0 | 0% |
+| | benchmark selector | 51.7% | 4,186 ms | 5 | −14,126% |
+| | retrained, 1× | 60.0% | 851 ms | 1 | −2,768% |
+| | **retrained, 3×** | 61.7% | 16.9 ms | **0** | **72.2%** |
+| | retrained, 10× | 60.0% | 851 ms | 1 | −2,768% |
+| | oracle | 100% | 8.8 ms | 0 | 100% |
+| best in 50 ms | always `bnb` | 36.7% | ×1.267 | 8 | 0% |
+| | benchmark selector | 43.3% | ×1.269 | 8 | −0.9% |
+| | retrained, 1× | 46.7% | ×1.041 | 1 | 85.1% |
+| | **retrained, 3×** | 55.0% | ×1.009 | **0** | **97.5%** |
+| | retrained, 10× | 51.7% | ×1.040 | 1 | 85.7% |
+| | oracle | 100% | ×1.002 | 0 | 100% |
+
+The benchmark check stayed at 86.41% of the gap closed for 1× and 3×, and fell
+slightly to 86.38% at 10×.
+
+**Findings.**
+- **The benchmark selector is dangerous on weighted "fastest optimum" problems.** Its
+  5 failed picks (of 60) chose algorithms that stop at a non-optimal cover once costs
+  vary. Each failure costs the 50 s penalty, so the selector does about 110× worse than
+  simply always running `bnb`. This is the §5.2 lesson again: a few asymmetric errors
+  dominate.
+- **Retraining removes the failures.** At 3× no pick failed under any goal, and the
+  gap closed rose to 71–98%, without costing anything on the benchmark.
+- **The gain does not come from the trees.** The weight features contribute under 1%
+  of the retrained trees' regret reduction, and the tree vote's accuracy alone did not
+  rise (70.0% → 68.3% for "prove optimal"). The improvement comes from the two votes
+  that see the races directly:
+  - the runtime model, which is refit with the races;
+  - the similar-graphs vote. For a held-out weighted race, 92% of its five nearest
+    neighbours are other races, because the weight features separate weighted problems
+    from the unit-cost benchmark.
+
+  A depth-3 tree trained mostly on 648 unit-cost graphs has too few weighted examples
+  per leaf to split on cost.
+- **The flow-based LP method wins somewhat more often with weights.** `nt_flow` won
+  20% of these races on "prove optimal", against 14.7% on the benchmark. This is
+  consistent with the §6.4 hypothesis, but at n = 60 and with different sizes it is
+  weak evidence, not a test.
+
+**Caveats.**
+- **The emphasis comparison is not significant.** With 60 races one failed pick moves
+  the mean "fastest optimum" cost by about 0.83 s. 1× and 10× differ from 3× by exactly
+  one such race, so 3× is the default because it never hurt, not because it is proven
+  best.
+- **Small samples are noisy.** With 11–12 races, repeated runs of the same evaluation
+  ranged from no change at all to a 9-point accuracy drop. The tab shows a noise
+  warning below 30 races, and the verdict says when retraining changed nothing.
+- **The races are not new kinds of graph.** They come from the benchmark's generator
+  families, with weights added, so this measures adaptation to weights, not to new
+  graph families (§5.5).
 
 ## 7. Threats to validity
 
@@ -591,10 +696,11 @@ optimum. Most of the remaining regret comes from 2 failed picks.
   training families and fall back to the SBS, motivated by §5.5. The Studio's
   feature-range check (§6.4) proved a poor error predictor. A density-based detector,
   e.g. distance to the k-th nearest benchmark graph, is the natural next step.
-- **Weighted training data.** Benchmark weighted instances and add weight-distribution
-  features (e.g. weight CV, weight–degree correlation). This would test the §6.4
-  hypothesis that random weights favour the flow-based LP method by making the LP
-  relaxation integral more often.
+- **Weighted training data.** §6.6 adds weight features and learns from weighted
+  races, but the trees still cannot split on cost with so few weighted examples. A
+  weighted benchmark of comparable size would let them, and would test the §6.4
+  hypothesis directly by measuring how often random weights make the LP relaxation
+  integral.
 - **Learned confidence.** Replace the hand-set consensus confidence with a calibrated
   probability, e.g. a classifier predicting "the pick will be within 10% of the
   oracle".

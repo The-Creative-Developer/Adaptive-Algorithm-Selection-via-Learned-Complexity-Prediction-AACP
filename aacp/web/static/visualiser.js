@@ -214,10 +214,12 @@
     if (!body || !body.n) { V.tr = null; renderEmpty(); return; }
     const key = `${studio.version}|${V.alg}`;
     if (!force && key === V.key && V.tr) return render();
+    const seq = (V.seq = (V.seq || 0) + 1); // a newer request makes this one stale
     if (V.alg === "ilp") { V.tr = null; V.key = key; renderIlp(); return; }
     V.loading = true; $("#visNarr").innerHTML = '<span class="muted">Recording a run…</span>';
     try {
       const tr = await api("/api/trace", { ...body, algorithm: V.alg });
+      if (seq !== V.seq) return;
       V.tr = tr; V.key = key;
       // place kernel vertices where the user drew them, rescaled to fill the canvas
       const orig = tr.kernel.to_orig.map((o) => studio.nodes[o]);
@@ -232,11 +234,12 @@
       V.speed = n > 400 ? 12 : n > 120 ? 4 : 1; $("#visSpeed").value = String(V.speed);
       goTo(0);
     } catch (e) {
+      if (seq !== V.seq) return;
       V.tr = null; V.key = null;
       $("#visNarr").innerHTML = `<span class="err-text">${esc(e.message)}</span>`;
       $("#visGraph").innerHTML = ""; $("#visPanel").innerHTML = ""; $("#visStats").innerHTML = "";
       updateControls();
-    } finally { V.loading = false; }
+    } finally { if (seq === V.seq) V.loading = false; }
   }
 
   // ----------------------------------------------------------- rendering

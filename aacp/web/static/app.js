@@ -23,6 +23,7 @@
       $$(".panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + name));
       $$(`#tab-${name} .reveal`).forEach((r) => { r.style.animation = "none"; void r.offsetWidth; r.style.animation = ""; });
       if (name === "visual") window.Visualiser.open();
+      if (name === "learn") window.Learning.open();
       if (name === "findings") loadFindings();
       if (name === "selector") loadSelector();
       if (name === "trap" && !S.trap) loadTrap();

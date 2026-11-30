@@ -59,17 +59,18 @@ aacp serve --open
 
 This opens <http://localhost:8000> (install first: see [Quick start](#quick-start), or
 use [Docker](#docker)). The demo has no extra dependencies and no build
-step, and the fonts are bundled, so it works offline in a classroom. It has five
+step, and the fonts are bundled, so it works offline in a classroom. It has seven
 sections:
 
 | § | section | what it shows |
 |---|---|---|
 | 1 | **Problem studio** | Define your own problem and get a live recommendation (details below). |
 | 2 | **Visualiser** | Step through a real run of any algorithm on your problem, with plain-language narration (details below). |
-| 3 | **Findings** | Interactive versions of the theory-vs-practice figures, with switchable x-axes and family filters. |
-| 4 | **The selector** | The learned regret tree, with your problem's path traced through it, and gap-closed results for every selector. |
-| 5 | **Greedy's trap** | A step-by-step animation of greedy falling into Johnson's construction, and how a little noise breaks the trap. |
-| 6 | **Portfolio** | The textbook guarantee next to the measured performance for each algorithm. |
+| 3 | **Learning** | Record your races, collect practice races, retrain the selector on them, and see an honest before/after evaluation (details below). |
+| 4 | **Findings** | Interactive versions of the theory-vs-practice figures, with switchable x-axes and family filters. |
+| 5 | **The selector** | The learned regret tree, with your problem's path traced through it, and gap-closed results for every selector. |
+| 6 | **Greedy's trap** | A step-by-step animation of greedy falling into Johnson's construction, and how a little noise breaks the trap. |
+| 7 | **Portfolio** | The textbook guarantee next to the measured performance for each algorithm. |
 
 ### Problem studio: custom problems, live analysis
 
@@ -128,6 +129,28 @@ These are not animations of a re-implementation. The real algorithms record even
 through an optional `Tracer`, and tests check that recording never changes a result.
 ILP is shown as a black box because HiGHS, a compiled solver, cannot be traced. The
 visualiser draws kernels of up to 80 vertices.
+
+### Learning: retrain the selector on your races
+
+The selector learned from 648 unit-cost benchmark graphs, so it is weakest on weighted
+problems (REPORT.md §6.4). The Learning tab lets it learn from yours:
+
+1. **Record.** Every Studio race that runs all seven algorithms is saved as a labelled
+   example, on your machine only. Recording can be switched off, and races can be
+   exported as `.jsonl` or forgotten.
+2. **Collect.** *Collect practice races* generates random problems (weighted, mixed or
+   unit costs; vertex cover only or all three kinds) and races them in the background.
+3. **Retrain and evaluate.** The selector is retrained on the benchmark plus your races,
+   which count 1×, 3× or 10× as much as a benchmark graph. Three vertex-cost features
+   are added. Before you switch, it reports cross-validated results on races the model
+   did not see, against the old selector, plus a check that nothing was lost on the
+   original benchmark.
+4. **Switch.** Choose which selector the Studio's live analysis uses. A "retrained"
+   badge marks its picks.
+
+On 60 weighted practice races, retraining at 3× removed every failed pick and closed
+71–98% of the gap to the oracle, with no benchmark loss (REPORT.md §6.6). With a dozen
+races it usually changes nothing, and the tab says so.
 
 There is a *Notebook / Blueprint* theme switch in the top-right corner.
 
@@ -195,6 +218,13 @@ docker build -t aacp .
 docker run --rm -p 8000:8000 aacp
 ```
 
+To keep recorded races and the retrained selector across container restarts, mount a
+volume at the state directory:
+
+```bash
+docker run --rm -p 8000:8000 -v aacp-state:/app/.aacp-state aacp
+```
+
 Then open <http://localhost:8000>. The image runs as an unprivileged user, has a health
 check on `/healthz`, and shuts down cleanly on `docker stop`.
 
@@ -230,9 +260,10 @@ Command-line flags win over environment variables.
 | `AACP_MAX_NODES` | `300` | largest problem the API accepts |
 | `AACP_MAX_RACES` | `2` | races allowed to run at once |
 | `AACP_MAX_BUDGET` | `30` | cap on the per-algorithm race budget, in seconds |
+| `AACP_STATE_DIR` | `./.aacp-state` | where recorded races, Learning settings and the last evaluation are kept |
 
 `GET /healthz` reports the status, version, uptime, whether the runtime model has
-finished training, and the number of running races. Responses carry a strict
+finished training, the number of running races, and which selector is active. Responses carry a strict
 Content-Security-Policy and related security headers.
 
 ## Development
@@ -265,9 +296,11 @@ aacp/
   costtree.py      regret-minimising decision tree and forest
   analysis.py      theory-vs-practice analysis, figures, reports/results.md
   selector.py      deployable selector with explanations
+  learning.py      race records, weight features, retrainable selector, cross-validated evaluation
   problems.py      custom problems: vertex cover / independent set / clique, weights, constraints -> kernel
   algorithms/weighted.py  minimum-weight versions of all 7 algorithms + dispatcher
   web/             demo server (stdlib http.server), live.py (analysis + race manager),
+                   learn.py (race recording, practice collector, retraining),
                    scenarios.py, static/ front end (vanilla JS/SVG, vendored fonts)
 docs/screenshots/  demo screenshots
 scripts/           evaluate_studio.py (REPORT.md §6.4)

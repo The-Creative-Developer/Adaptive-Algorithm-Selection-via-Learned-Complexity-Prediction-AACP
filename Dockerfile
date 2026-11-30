@@ -1,6 +1,7 @@
 # AACP interactive demo.
 #   docker build -t aacp .
 #   docker run --rm -p 8000:8000 aacp        -> http://localhost:8000
+#   add -v aacp-state:/app/.aacp-state to keep recorded races between runs
 # Hosting platforms set $PORT; the server reads it (see README, "Configuration").
 FROM python:3.12-slim
 
@@ -25,12 +26,14 @@ COPY data ./data
 COPY reports/selection_results.csv ./reports/selection_results.csv
 
 # unprivileged user; UID 1000 is what Hugging Face Spaces expects
-RUN useradd --create-home --uid 1000 aacp && chown -R aacp /app
+# .aacp-state holds recorded races; creating it here lets a named volume inherit the ownership
+RUN useradd --create-home --uid 1000 aacp && mkdir -p /app/.aacp-state && chown -R aacp /app
 USER aacp
 
 ENV AACP_HOST=0.0.0.0 \
     PORT=8000 \
-    AACP_DATA=/app/data
+    AACP_DATA=/app/data \
+    AACP_STATE_DIR=/app/.aacp-state
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

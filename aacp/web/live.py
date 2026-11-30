@@ -19,22 +19,20 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from collections import Counter
 
 import numpy as np
 from networkx.algorithms.approximation import treewidth_min_degree
-from sklearn.ensemble import RandomForestRegressor
 
 from .. import selection as S
 from ..algorithms import EXACT, Deadline, Timeout
 from ..algorithms.common import Tracer
 from ..algorithms.weighted import TRACEABLE, cover_weight, solve
-from ..features import STRUCTURAL, compute_features
+from ..features import compute_features
+from ..learning import Selector, weight_features
 from ..problems import Problem, ProblemError, lift, reduce
 
 DEMO_TASKS = ("certified", "optimum", "budgeted")
 RACE_ORDER = ["greedy", "matching", "nt_flow", "lp_round", "bnb", "td_dp", "ilp"]
-LOG_FEATURES = {"n", "m", "avg_deg", "tw_ub", "degeneracy", "max_deg_ratio"}
 SHOW_PCT = ["n", "m", "density", "avg_deg", "clustering", "assortativity", "deg_cv",
             "tw_ub", "lap_gap", "degeneracy"]
 DP_TW_GUARD = 32       # min-degree width above which td_dp cannot fit its 2^23 state budget
@@ -77,76 +75,50 @@ def trace_problem(body: dict, max_nodes: int) -> dict:
     return out
 
 
-def _xform(X: np.ndarray, cols: list[str]) -> np.ndarray:
-    X = X.astype(float).copy()
-    for j, c in enumerate(cols):
-        if c in LOG_FEATURES:
-            X[:, j] = np.log1p(np.maximum(X[:, j], 0))
-    return X
-
-
 class LiveModel:
-    def __init__(self, data: S.Data, trees: dict):
-        self.data, self.trees = data, trees
-        inst = data.inst
-        self.cols = list(STRUCTURAL)
-        self.X = S.feature_matrix(inst, "structural")
-        self.instances = list(inst.index)
-        Z = _xform(self.X.to_numpy(), self.cols)
-        self.mu, self.sd = Z.mean(axis=0), Z.std(axis=0) + 1e-9
-        self.Zs = (Z - self.mu) / self.sd
-        self.lo, self.hi = self.X.min().to_dict(), self.X.max().to_dict()
-        self.sorted_vals = {c: np.sort(self.X[c].to_numpy()) for c in self.cols}
-        self.labels = {t: S.labels(data.cost[t], data.times, S.penalty_of(t, data)) for t in DEMO_TASKS}
-        self.leaf_stats = {}
-        for t, tree in trees.items():
-            C = data.cost[t]
-            leaves: dict[int, Counter] = {}
-            for i in C.index:
-                leaf = tree.trace(self.X.loc[i, tree.feature_names_].to_numpy())["leaf"]
-                leaves.setdefault(leaf, Counter())[self.labels[t][i]] += 1
-            self.leaf_stats[t] = leaves
-        self.ehm: dict | None = None
-        self.ehm_error: str | None = None
-        threading.Thread(target=self._train_ehm, daemon=True).start()
+    """Serves the live analysis from the *active* selector.
 
-    # ------------------------------------------------------------ training
-    def _train_ehm(self):
-        try:
-            models = {}
-            for t in DEMO_TASKS:
-                C = self.data.cost[t]
-                X = self.X.loc[C.index]
-                models[t] = {}
-                for a in C.columns:
-                    y = C[a].replace(np.inf, 1e3)
-                    y = np.log10(y.clip(lower=1e-5)) if t != "budgeted" else y
-                    models[t][a] = RandomForestRegressor(
-                        n_estimators=120, min_samples_leaf=2, random_state=0, n_jobs=1).fit(X, y)
-            self.ehm = models
-        except Exception as e:  # pragma: no cover
-            self.ehm_error = str(e)
+    ``base`` is the benchmark-only selector; a retrained one (see aacp.learning and
+    the Learning tab) can be swapped in with ``set_active`` and back out again."""
 
-    def wait_ready(self, timeout=120.0) -> bool:
-        t0 = time.time()
-        while self.ehm is None and self.ehm_error is None and time.time() - t0 < timeout:
-            time.sleep(0.05)
-        return self.ehm is not None
+    def __init__(self, data: S.Data, trees: dict | None = None):
+        self.data = data
+        self.base = Selector.from_benchmark(data)  # trains its runtime model in the background
+        self.active = self.base
+
+    @property
+    def ehm(self):
+        return self.active.ehm
+
+    @property
+    def ehm_error(self):
+        return self.active.ehm_error
+
+    def wait_ready(self, timeout=180.0) -> bool:
+        return self.active.wait_ready(timeout)
+
+    def set_active(self, selector: Selector) -> None:
+        self.active = selector
 
     # ------------------------------------------------------------- analysis
     def analyze(self, body: dict, max_nodes: int) -> dict:
         t0 = time.perf_counter()
+        sel = self.active
         p = Problem.from_json(body, max_nodes)
         r = reduce(p)
-        out = {"reduction": r.summary(), "warnings": []}
+        out = {"reduction": r.summary(), "warnings": [],
+               "selector": {"name": sel.name, "n_races": sel.n_races, "n_weighted": sel.n_weighted}}
         K = r.kernel
+        varying = False
         if p.weights is not None:
             w = np.array(p.weights)
             out["weights"] = {"min": float(w.min()), "max": float(w.max()),
                               "cv": float(w.std() / w.mean())}
-            if out["weights"]["cv"] > 1e-9:
+            varying = out["weights"]["cv"] > 1e-9
+            if varying and not ("w_cv" in sel.cols and sel.n_weighted):
                 out["warnings"].append("Vertex costs vary: the selector was trained on unit-cost graphs, "
-                                       "so treat its pick as a structural estimate and let the race decide.")
+                                       "so treat its pick as a structural estimate and let the race decide. "
+                                       "Retrain it on weighted races in the Learning tab.")
         if K.number_of_edges() == 0:
             out.update(trivial=True, analysis_ms=1000 * (time.perf_counter() - t0),
                        consensus={"choice": None, "confidence": 1.0, "votes": [],
@@ -154,67 +126,23 @@ class LiveModel:
                                              "so every algorithm answers instantly."})
             return out
         feats = compute_features(K)
-        x = np.array([float(feats[c]) for c in self.cols])
+        feats.update(weight_features(K, r.kernel_weights))
         out["features"] = feats
-        out["percentiles"] = {c: float(np.searchsorted(self.sorted_vals[c], feats[c], side="right")
-                                       / len(self.sorted_vals[c])) for c in SHOW_PCT}
-        ood = [c for c in self.cols if feats[c] < self.lo[c] - 1e-9 or feats[c] > self.hi[c] + 1e-9]
+        out["percentiles"] = {c: float(np.searchsorted(sel.sorted_vals[c], feats[c], side="right")
+                                       / len(sel.sorted_vals[c])) for c in SHOW_PCT}
+        ood = [c for c in sel.cols if feats[c] < sel.lo[c] - 1e-9 or feats[c] > sel.hi[c] + 1e-9]
         out["ood"] = ood
         if ood:
             out["warnings"].append("Outside the training range on " + ", ".join(ood[:4]) +
                                    (" …" if len(ood) > 4 else "") + ": the model is extrapolating.")
-        z = (_xform(x[None, :], self.cols)[0] - self.mu) / self.sd
-        dist = np.sqrt(((self.Zs - z) ** 2).sum(axis=1))
-        nn = np.argsort(dist)[:7]
-        out["tasks"] = {}
+        out["tasks"] = sel.predict(feats)
         for t in DEMO_TASKS:
-            tree = self.trees[t]
-            tr = tree.trace(np.array([float(feats[c]) for c in tree.feature_names_]))
-            leaf = self.leaf_stats[t].get(tr["leaf"], Counter())
-            tot = sum(leaf.values()) or 1
-            tr["purity"] = leaf.get(tr["choice"], 0) / tot
-            tr["leaf_winners"] = dict(leaf.most_common(4))
-            neighbours = []
-            for j in nn:
-                name = self.instances[j]
-                lab = self.labels[t].get(name)
-                fam = self.data.inst.at[name, "family"]
-                neighbours.append({"instance": name, "family": fam,
-                                   "n": int(self.data.inst.at[name, "n"]),
-                                   "m": int(self.data.inst.at[name, "m"]),
-                                   "winner": None if lab is None or lab == S.UNSOLVED else lab,
-                                   "distance": float(dist[j])})
-            votes_knn = Counter(nb["winner"] for nb in neighbours[:5] if nb["winner"])
-            knn_choice = votes_knn.most_common(1)[0][0] if votes_knn else None
-            ehm = None
-            if self.ehm is not None:
-                X1 = np.array([x])
-                import pandas as pd
-                Xd = pd.DataFrame(X1, columns=self.cols)
-                pred = {a: float(m.predict(Xd)[0]) for a, m in self.ehm[t].items()}
-                if t != "budgeted":
-                    pred = {a: 10 ** v for a, v in pred.items()}
-                ehm = {"pred": pred, "choice": min(pred, key=pred.get)}
-            votes = [{"source": "tree", "label": "Regret tree", "choice": tr["choice"]}]
-            if ehm:
-                votes.append({"source": "ehm", "label": "Runtime model", "choice": ehm["choice"]})
-            if knn_choice:
-                votes.append({"source": "knn", "label": "Similar graphs", "choice": knn_choice,
-                              "support": votes_knn[knn_choice], "of": sum(votes_knn.values())})
-            tally = Counter(v["choice"] for v in votes)
-            top = max(tally.values())
-            leaders = [a for a, c in tally.items() if c == top]
-            choice = tr["choice"] if tr["choice"] in leaders else leaders[0]
-            agreement = tally[choice] / len(votes)
-            confidence = 0.65 * agreement + 0.35 * tr["purity"]
+            c = out["tasks"][t]["consensus"]
             if ood:
-                confidence *= 0.75
-            if p.weights is not None and out["weights"]["cv"] > 1e-9:
-                confidence *= 0.85
-            out["tasks"][t] = {"tree": tr, "ehm": ehm, "neighbours": neighbours,
-                               "consensus": {"choice": choice, "confidence": confidence,
-                                             "agreement": agreement, "votes": votes}}
-        out["ehm_ready"] = self.ehm is not None
+                c["confidence"] *= 0.75
+            if varying and not ("w_cv" in sel.cols and sel.n_weighted):
+                c["confidence"] *= 0.85
+        out["ehm_ready"] = sel.ehm is not None
         out["analysis_ms"] = 1000 * (time.perf_counter() - t0)
         return out
 
@@ -231,10 +159,53 @@ class CancellableDeadline(Deadline):
         super().check()
 
 
+def run_algorithms(r, algorithms, budget: float, cancel: threading.Event, on_start=None, on_row=None) -> list[dict]:
+    """Race ``algorithms`` one after another on the kernel of the reduced problem ``r``.
+    Shared by Studio races and the practice-race collector, so both measure identically."""
+    K, w = r.kernel, r.kernel_weights
+    try:
+        tw = treewidth_min_degree(K)[0] if K.number_of_edges() else 0
+    except Exception:  # pragma: no cover
+        tw = 0
+    rows = []
+    for a in algorithms:
+        if cancel.is_set():
+            break
+        if on_start:
+            on_start(a)
+        row = {"algorithm": a, "exact": a in EXACT}
+        if a == "td_dp" and tw > DP_TW_GUARD:
+            row.update(status="skipped", time_ms=0.0,
+                       reason=f"treewidth bound {tw} > {DP_TW_GUARD}: the 2^tw table cannot fit its budget")
+        else:
+            t0 = time.perf_counter()
+            try:
+                res = solve(a, K, w, CancellableDeadline(budget, cancel))
+                status = "ok"
+            except Timeout as e:
+                res, status = None, ("cancelled" if "cancel" in str(e) else "timeout")
+            except Exception as e:  # pragma: no cover
+                res, status = None, "error"
+                row["reason"] = f"{type(e).__name__}: {e}"
+            t = time.perf_counter() - t0
+            if status == "ok" and t > budget * 1.05:
+                status = "timeout"  # overran inside a non-interruptible library call
+            row.update(status=status, time_ms=1000 * t)
+            if res is not None and status == "ok":
+                L = lift(r, res.cover)
+                row.update(L, proved=bool(res.proved_optimal), ops=res.ops,
+                           kernel_cover_weight=cover_weight(res.cover, w))
+        rows.append(row)
+        if on_row:
+            on_row(row)
+    return rows
+
+
 class RaceManager:
     TTL = 900
 
-    def __init__(self, max_nodes: int, max_running: int = 2, max_budget: float = 30.0):
+    def __init__(self, max_nodes: int, max_running: int = 2, max_budget: float = 30.0, on_complete=None):
+        self.on_complete = on_complete  # called as on_complete(job, reduced) after a finished race
         self.max_nodes = max_nodes
         self.max_running = max_running
         self.max_budget = max_budget
@@ -265,39 +236,10 @@ class RaceManager:
         return self.public(job)
 
     def _run(self, job, r):
-        K, w = r.kernel, r.kernel_weights
-        try:
-            tw = treewidth_min_degree(K)[0] if K.number_of_edges() else 0
-        except Exception:  # pragma: no cover
-            tw = 0
-        for a in job["algorithms"]:
-            if job["cancel"].is_set():
-                break
+        def on_start(a):
             job["current"] = a
-            row = {"algorithm": a, "exact": a in EXACT}
-            if a == "td_dp" and tw > DP_TW_GUARD:
-                row.update(status="skipped", time_ms=0.0,
-                           reason=f"treewidth bound {tw} > {DP_TW_GUARD}: the 2^tw table cannot fit its budget")
-                job["results"].append(row)
-                continue
-            t0 = time.perf_counter()
-            try:
-                res = solve(a, K, w, CancellableDeadline(job["budget"], job["cancel"]))
-                status = "ok"
-            except Timeout as e:
-                res, status = None, ("cancelled" if "cancel" in str(e) else "timeout")
-            except Exception as e:  # pragma: no cover
-                res, status = None, "error"
-                row["reason"] = f"{type(e).__name__}: {e}"
-            t = time.perf_counter() - t0
-            if status == "ok" and t > job["budget"] * 1.05:
-                status = "timeout"  # overran inside a non-interruptible library call
-            row.update(status=status, time_ms=1000 * t)
-            if res is not None and status == "ok":
-                L = lift(r, res.cover)
-                row.update(L, proved=bool(res.proved_optimal), ops=res.ops,
-                           kernel_cover_weight=cover_weight(res.cover, w))
-            job["results"].append(row)
+        run_algorithms(r, job["algorithms"], job["budget"], job["cancel"],
+                       on_start=on_start, on_row=job["results"].append)
         job["current"] = None
         ok = [x for x in job["results"] if x.get("status") == "ok" and x.get("feasible")]
         if ok:
@@ -308,6 +250,11 @@ class RaceManager:
                            "size": b["size"], "certified": bool(proved) and
                            min(x["cover_weight"] for x in proved) <= b["cover_weight"] + 1e-9}
         job["status"] = "cancelled" if job["cancel"].is_set() else "done"
+        if self.on_complete and job["status"] == "done":
+            try:
+                self.on_complete(job, r)
+            except Exception as e:  # pragma: no cover - recording must never break a race
+                job["record_error"] = str(e)
 
     def get(self, jid: str) -> dict:
         job = self.jobs.get(jid)
