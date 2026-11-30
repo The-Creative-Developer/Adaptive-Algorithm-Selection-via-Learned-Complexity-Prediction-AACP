@@ -551,6 +551,12 @@
           <span class="stamp${r && r.proved ? "" : r && ["timeout", "cancelled", "skipped", "error"].includes(r.status) ? " to" : " none"}" style="animation-delay:0ms">${r && r.proved ? "proved optimal" : r ? r.status : "·"}</span>
         </div>`;
       if (r && r.solution) li.onclick = () => showSolution(a);
+      if (r && a !== "ilp") {
+        const w = document.createElement("button");
+        w.className = "vis-link"; w.type = "button"; w.textContent = "▶ watch"; w.title = `Step through how ${a} solves this kernel`;
+        w.onclick = (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent("aacp:visualise", { detail: a })); };
+        $(".alg-name", li).appendChild(w);
+      }
       list.appendChild(li);
     });
     const sumEl = $("#raceSummary");
@@ -647,5 +653,9 @@
     const first = meta.scenarios.find((s) => s.id === "patching");
     if (first) { st.quietLoad = true; $("#scenario").value = first.id; $("#scenario").dispatchEvent(new Event("change")); }
   }
-  window.Studio = { init, trace: (task) => (st.analysis && !st.analysis.trivial ? st.analysis.tasks[task].tree : null), state: st };
+  window.Studio = {
+    init, state: st, body: apiBody,
+    trace: (task) => (st.analysis && !st.analysis.trivial ? st.analysis.tasks[task].tree : null),
+    loadScenario: (id) => { $("#scenario").value = id; $("#scenario").dispatchEvent(new Event("change")); },
+  };
 })();

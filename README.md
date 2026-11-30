@@ -65,10 +65,11 @@ sections:
 | § | section | what it shows |
 |---|---|---|
 | 1 | **Problem studio** | Define your own problem and get a live recommendation (details below). |
-| 2 | **Findings** | Interactive versions of the theory-vs-practice figures, with switchable x-axes and family filters. |
-| 3 | **The selector** | The learned regret tree, with your problem's path traced through it, and gap-closed results for every selector. |
-| 4 | **Greedy's trap** | A step-by-step animation of greedy falling into Johnson's construction, and how a little noise breaks the trap. |
-| 5 | **Portfolio** | The textbook guarantee next to the measured performance for each algorithm. |
+| 2 | **Visualiser** | Step through a real run of any algorithm on your problem, with plain-language narration (details below). |
+| 3 | **Findings** | Interactive versions of the theory-vs-practice figures, with switchable x-axes and family filters. |
+| 4 | **The selector** | The learned regret tree, with your problem's path traced through it, and gap-closed results for every selector. |
+| 5 | **Greedy's trap** | A step-by-step animation of greedy falling into Johnson's construction, and how a little noise breaks the trap. |
+| 6 | **Portfolio** | The textbook guarantee next to the measured performance for each algorithm. |
 
 ### Problem studio: custom problems, live analysis
 
@@ -110,10 +111,29 @@ sections:
   exported as a JSON report or CSV race table.
 - **Run history:** shows how often the live pick actually won.
 
+### Visualiser: watch an algorithm think
+
+Pick an algorithm and step through it on the kernel of your Studio problem: play,
+pause, step and scrub, or use <kbd>Space</kbd> and the arrow keys. A plain-language
+narration explains every step. The "▶ watch" button on a race row jumps straight here.
+
+| algorithm | what you see |
+|---|---|
+| `bnb` | the search tree growing: reductions, the branching vertex, prunes by the matching bound, new incumbents |
+| `td_dp` | the tree decomposition, each bag's 2^\|bag\| table filled bottom-up, then the traceback |
+| `nt_flow` | bipartite: the s → L → R → t network with each augmenting path, then König's minimum cut. Otherwise: the LP values from max-flow and the ½-kernel |
+| `greedy` / `matching` / `lp_round` | the pick order, the matched edges or local-ratio payments, the 0 / ½ / 1 LP values and the rounding |
+
+These are not animations of a re-implementation. The real algorithms record events
+through an optional `Tracer`, and tests check that recording never changes a result.
+ILP is shown as a black box because HiGHS, a compiled solver, cannot be traced. The
+visualiser draws kernels of up to 80 vertices.
+
 There is a *Notebook / Blueprint* theme switch in the top-right corner.
 
 | | |
 |---|---|
+| ![Visualiser: branch & bound](docs/screenshots/visualiser.jpg) | ![Visualiser: max-flow, blueprint theme](docs/screenshots/visualiser-flow-blueprint.jpg) |
 | ![Problem studio](docs/screenshots/studio.jpg) | ![Studio, blueprint theme](docs/screenshots/studio-blueprint.jpg) |
 | ![Findings](docs/screenshots/findings.jpg) | ![Selector, blueprint theme](docs/screenshots/selector-blueprint.jpg) |
 

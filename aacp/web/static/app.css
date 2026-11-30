@@ -601,3 +601,93 @@ table.hist td { padding: 5px 4px; border-bottom: 1px solid var(--rule); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
 }
+
+/* ------------------------------------------------------------ visualiser */
+.vis-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.vis-head .seg button.blackbox { opacity: .45; text-decoration: line-through; }
+.vis-source { margin: 0; font-size: 13px; color: var(--ink-2); }
+.err-text { color: var(--accent); }
+.narration { font: 400 19px/1.45 "Fraunces", Georgia, serif; margin: 14px 0 12px; min-height: 56px; padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 10px 10px 0; }
+.narration b { font-weight: 600; }
+.vis-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vis-controls input[type="range"] { flex: 1; min-width: 160px; margin: 0; }
+.vis-controls .btn.icon { font-size: 15px; padding: 8px 11px; }
+.vis-step { font-size: 12.5px; color: var(--ink-2); min-width: 78px; text-align: right; }
+.vis-controls .field.compact select { width: 72px; }
+.vis-stats { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.vis-stats div { display: grid; }
+.vis-stats b { font: 600 22px/1.1 "Fraunces", serif; }
+.vis-stats span { font-size: 11.5px; color: var(--ink-3); }
+.vis-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; margin-top: 18px; align-items: start; }
+.vis-theory { margin-top: 18px; }
+.vis-theory p { color: var(--ink-2); max-width: 900px; }
+
+#visGraph { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 680; }
+#visGraph .e { stroke: var(--edge); stroke-width: 1.4; transition: stroke .25s, stroke-width .25s, opacity .25s; }
+#visGraph .e.cov { stroke: var(--edge-faint); }
+#visGraph .e.matched { stroke: var(--ink); stroke-width: 3.2; }
+#visGraph .e.hot { stroke: var(--accent); stroke-width: 4; }
+#visGraph .e.fade { opacity: .25; }
+#visGraph .nd .v { fill: var(--node); stroke: var(--ink); stroke-width: 1.6; transition: fill .25s, stroke .25s; }
+#visGraph .nd.in .v { fill: var(--accent); stroke: var(--accent); }
+#visGraph .nd.fade { opacity: .28; }
+#visGraph .nd .halo { fill: none; stroke: var(--accent); stroke-width: 3; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { stroke-opacity: .35; } }
+#visGraph .nd.x1 .v { fill: var(--ink-3); }
+#visGraph .nd .halfmark { fill: var(--accent); opacity: .55; pointer-events: none; }
+#visGraph .nd .xv { font: 600 10px "IBM Plex Mono", monospace; fill: var(--ink); pointer-events: none; }
+#visGraph .nd.in .xv { fill: var(--paper); }
+#visGraph .lbl { font: 11px "IBM Plex Mono", monospace; fill: var(--ink-2); paint-order: stroke; stroke: var(--paper-2); stroke-width: 3px; }
+.lg-node.foc { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accent); }
+.lg-node.half { background: linear-gradient(90deg, var(--node) 50%, color-mix(in srgb, var(--accent) 55%, var(--node)) 50%); }
+.lg-node.fadeL { opacity: .3; }
+.lg-edge.matched { border-top: 3px solid var(--ink); }
+
+.vis-panel { min-height: 200px; }
+.vtable { max-height: 430px; overflow: auto; }
+.vtable table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.vtable th { text-align: left; font: 600 10px "IBM Plex Mono", monospace; text-transform: uppercase; color: var(--ink-3); padding: 4px 6px; border-bottom: 1px solid var(--rule-strong); position: sticky; top: 0; background: var(--card); }
+.vtable td { padding: 5px 6px; border-bottom: 1px solid var(--rule); font-family: "IBM Plex Mono", monospace; }
+.vtable tr.cur td { background: var(--accent-soft); }
+.lpbars { display: grid; gap: 8px; margin: 6px 0 12px; }
+.lpb { display: grid; grid-template-columns: 52px 1fr 30px; gap: 10px; align-items: center; font: 12.5px "IBM Plex Mono", monospace; }
+.lpt { height: 14px; background: var(--paper-2); border-radius: 7px; overflow: hidden; }
+.lpt i { display: block; height: 100%; border-radius: 7px; transition: width .4s; }
+.lpt i.b0 { background: var(--rule-strong); } .lpt i.b1 { background: color-mix(in srgb, var(--accent) 55%, var(--node)); } .lpt i.b2 { background: var(--ink-3); }
+.tree-scroll { overflow: auto; max-height: 470px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper-2); }
+.bnb-svg .tl, .bag-svg .tl { stroke: var(--rule-strong); stroke-width: 1.4; }
+.bnb-svg .tl.take { stroke: var(--a-td_dp); } .bnb-svg .tl.nb { stroke: var(--a-bnb); stroke-dasharray: 4 3; }
+.bnb-svg .tlab { font: 10px "IBM Plex Mono", monospace; fill: var(--ink-3); }
+.bnb-svg .tn circle { fill: var(--node); stroke: var(--ink); stroke-width: 1.4; }
+.bnb-svg .tn.pruned circle { fill: var(--paper-2); stroke: var(--ink-3); }
+.bnb-svg .tn.pruned .x { stroke: var(--ink-3); stroke-width: 1.6; }
+.bnb-svg .tn.leaf circle { fill: var(--rule-strong); }
+.bnb-svg .tn.best circle { fill: var(--accent); stroke: var(--accent); }
+.bnb-svg .tn .star { font-size: 10px; fill: var(--paper); }
+.bnb-svg .tn.cur circle { stroke: var(--accent); stroke-width: 3.5; }
+.tlg { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--ink-3); vertical-align: middle; }
+.tlg.take { border-color: var(--a-td_dp); } .tlg.nb { border-top: 2px dashed var(--a-bnb); }
+.tlg.todo, .tlg.done, .tlg.chosen { width: 12px; height: 10px; border: 1px solid var(--rule-strong); border-radius: 3px; }
+.tlg.done { background: color-mix(in srgb, var(--a-td_dp) 22%, var(--paper)); } .tlg.chosen { background: var(--accent-soft); border-color: var(--accent); }
+.bag-svg .bag rect { fill: var(--paper); stroke: var(--rule-strong); stroke-width: 1.2; }
+.bag-svg .bag.done rect:first-child { fill: color-mix(in srgb, var(--a-td_dp) 18%, var(--paper)); stroke: var(--a-td_dp); }
+.bag-svg .bag.chosen rect:first-child { fill: var(--accent-soft); stroke: var(--accent); }
+.bag-svg .bag.cur rect:first-child { stroke-width: 3; }
+.bag-svg .tbar { fill: var(--a-td_dp); opacity: .6; stroke: none; }
+.bag-svg .bt { font: 600 11px "IBM Plex Mono", monospace; fill: var(--ink); }
+.bag-svg .bs { font: 9.5px "IBM Plex Mono", monospace; fill: var(--ink-3); }
+.flow-svg { width: 100%; height: auto; display: block; }
+.flow-svg .fe { stroke: var(--edge); stroke-width: 1.2; }
+.flow-svg .fe.st { stroke: var(--edge-faint); stroke-dasharray: 3 3; }
+.flow-svg .fe.st.used { stroke: var(--ink-3); stroke-dasharray: none; }
+.flow-svg .fe.m { stroke: var(--ink); stroke-width: 3; }
+.flow-svg .fe.hot { stroke: var(--accent); stroke-width: 3.5; stroke-dasharray: none; }
+.flow-svg .fn circle { fill: var(--node); stroke: var(--ink); stroke-width: 1.4; }
+.flow-svg .fn.in circle { fill: var(--accent); stroke: var(--accent); }
+.flow-svg .fn.z circle { stroke: var(--good); stroke-width: 3; }
+.flow-svg .fn.src circle { fill: var(--ink); }
+.flow-svg .fn text, .flow-svg .fcap { font: 11px "IBM Plex Mono", monospace; fill: var(--ink-2); }
+.flow-svg .fcap { font-weight: 600; fill: var(--ink); }
+.vis-link { margin-left: 8px; font: 500 11px "IBM Plex Sans", sans-serif; border: 1px solid var(--rule-strong); background: var(--paper); color: var(--ink-2); border-radius: 999px; padding: 2px 8px; cursor: pointer; }
+.vis-link:hover { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 1000px) { .vis-grid { grid-template-columns: minmax(0, 1fr); } }

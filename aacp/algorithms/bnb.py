@@ -21,7 +21,7 @@ import sys
 
 import networkx as nx
 
-from .common import Deadline, Result
+from .common import Deadline, Result, Tracer
 from .greedy import greedy_cover_adj
 
 
@@ -45,16 +45,21 @@ def _matching_lb(adj: dict[int, set[int]]) -> int:
     return size
 
 
-def bnb(G: nx.Graph, deadline: Deadline | None = None) -> Result:
+def bnb(G: nx.Graph, deadline: Deadline | None = None, trace: Tracer | None = None) -> Result:
     deadline = deadline or Deadline(None)
     sys.setrecursionlimit(max(10000, 4 * G.number_of_nodes() + 100))
     adj0 = {v: set(G[v]) for v in G if G.degree(v) > 0}
     best = sorted(greedy_cover_adj(adj0))
     stats = {"nodes": 0, "pruned": 0}
+    if trace:
+        trace("init", incumbent=list(best), note="greedy cover as the first incumbent")
 
-    def solve(adj: dict[int, set[int]], partial: list[int]) -> None:
+    def solve(adj: dict[int, set[int]], partial: list[int], parent: int = 0, branch: str = "root") -> None:
         nonlocal best
         stats["nodes"] += 1
+        me = stats["nodes"]
+        if trace:
+            trace("node", id=me, parent=parent, branch=branch, partial=list(partial))
         if stats["nodes"] % 128 == 0:
             deadline.check()
         # ---- reductions ----
@@ -64,6 +69,8 @@ def bnb(G: nx.Graph, deadline: Deadline | None = None) -> Result:
             budget = len(best) - len(partial) - 1  # we need a strictly better cover
             if budget < 0:
                 stats["pruned"] += 1
+                if trace:
+                    trace("prune", id=me, reason="incumbent", value=len(partial), best=len(best))
                 return
             for v in list(adj):
                 if v not in adj:
@@ -77,6 +84,8 @@ def bnb(G: nx.Graph, deadline: Deadline | None = None) -> Result:
                     partial.append(u)
                     _remove(adj, u)
                     changed = True
+                    if trace:
+                        trace("reduce", id=me, rule="leaf", via=v, take=[u])
                 elif d == 2:
                     a, b = adj[v]
                     if b in adj[a]:
@@ -84,33 +93,48 @@ def bnb(G: nx.Graph, deadline: Deadline | None = None) -> Result:
                         _remove(adj, a)
                         _remove(adj, b)
                         changed = True
+                        if trace:
+                            trace("reduce", id=me, rule="triangle", via=v, take=[a, b])
                 elif d > budget:
                     partial.append(v)
                     _remove(adj, v)
                     changed = True
+                    if trace:
+                        trace("reduce", id=me, rule="high-degree", via=v, take=[v], degree=d, budget=budget)
                 if changed:
                     break
         adj = {v: nb for v, nb in adj.items() if nb}
         if not adj:
             if len(partial) < len(best):
                 best = list(partial)
+                if trace:
+                    trace("incumbent", id=me, cover=list(best))
+            elif trace:
+                trace("leaf", id=me, value=len(partial), best=len(best))
             return
-        if len(partial) + _matching_lb(adj) >= len(best):
+        lb = _matching_lb(adj)
+        if len(partial) + lb >= len(best):
             stats["pruned"] += 1
+            if trace:
+                trace("prune", id=me, reason="bound", value=len(partial), lb=lb, best=len(best))
             return
         v = max(adj, key=lambda x: (len(adj[x]), -x))
+        if trace:
+            trace("branch", id=me, v=v, degree=len(adj[v]), alive=sorted(adj), lb=lb, value=len(partial))
         # branch (a): take v
         a1 = {u: set(nb) for u, nb in adj.items()}
         _remove(a1, v)
-        solve(a1, partial + [v])
+        solve(a1, partial + [v], me, "take")
         # branch (b): take N(v)
         a2 = {u: set(nb) for u, nb in adj.items()}
         nbrs = list(a2[v])
         for u in nbrs:
             _remove(a2, u)
         a2.pop(v, None)
-        solve(a2, partial + nbrs)
+        solve(a2, partial + nbrs, me, "neighbours")
 
     solve({v: set(nb) for v, nb in adj0.items()}, [])
+    if trace:
+        trace("done", cover=sorted(best), nodes=stats["nodes"], pruned=stats["pruned"])
     return Result(cover=set(best), proved_optimal=True, ops=stats["nodes"],
                   extra=dict(stats))

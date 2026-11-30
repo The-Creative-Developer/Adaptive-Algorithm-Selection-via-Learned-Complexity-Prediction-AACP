@@ -27,7 +27,8 @@ from sklearn.ensemble import RandomForestRegressor
 
 from .. import selection as S
 from ..algorithms import EXACT, Deadline, Timeout
-from ..algorithms.weighted import cover_weight, solve
+from ..algorithms.common import Tracer
+from ..algorithms.weighted import TRACEABLE, cover_weight, solve
 from ..features import STRUCTURAL, compute_features
 from ..problems import Problem, ProblemError, lift, reduce
 
@@ -37,6 +38,43 @@ LOG_FEATURES = {"n", "m", "avg_deg", "tw_ub", "degeneracy", "max_deg_ratio"}
 SHOW_PCT = ["n", "m", "density", "avg_deg", "clustering", "assortativity", "deg_cv",
             "tw_ub", "lap_gap", "degeneracy"]
 DP_TW_GUARD = 32       # min-degree width above which td_dp cannot fit its 2^23 state budget
+TRACE_MAX_NODES = 80   # the visualiser draws the kernel; beyond this it stops being readable
+TRACE_MAX_EVENTS = 3000
+TRACE_BUDGET_S = 8.0
+
+
+def trace_problem(body: dict, max_nodes: int) -> dict:
+    """Run one algorithm on the problem's kernel with a recorder, for the visualiser."""
+    alg = body.get("algorithm")
+    if alg == "ilp":
+        raise ProblemError("ILP is solved by HiGHS, a compiled solver whose internal steps cannot be "
+                           "recorded. Pick another algorithm to watch.")
+    if alg not in TRACEABLE:
+        raise ProblemError(f"unknown algorithm {alg!r}")
+    p = Problem.from_json(body, max_nodes)
+    r = reduce(p)
+    K, w = r.kernel, r.kernel_weights
+    if K.number_of_nodes() > TRACE_MAX_NODES:
+        raise ProblemError(f"the kernel has {K.number_of_nodes()} vertices; the visualiser draws at most "
+                           f"{TRACE_MAX_NODES}. Use a smaller graph or add constraints to shrink the kernel.")
+    tr = Tracer(cap=TRACE_MAX_EVENTS)
+    t0 = time.perf_counter()
+    status, message, res = "ok", None, None
+    try:
+        res = solve(alg, K, w, Deadline(TRACE_BUDGET_S), trace=tr)
+    except Timeout as e:
+        status, message = "stopped", str(e)
+    elapsed = 1000 * (time.perf_counter() - t0)
+    out = {"algorithm": alg, "status": status, "message": message, "time_ms": elapsed,
+           "events": tr.events, "truncated": tr.truncated, "max_events": TRACE_MAX_EVENTS,
+           "reduction": r.summary(),
+           "kernel": {"n": K.number_of_nodes(), "edges": [[int(a), int(b)] for a, b in K.edges()],
+                      "to_orig": [int(v) for v in r.kernel_to_orig], "weights": w}}
+    if res is not None:
+        out["result"] = {"cover": sorted(int(v) for v in res.cover), "size": len(res.cover),
+                         "weight": cover_weight(res.cover, w), "proved": bool(res.proved_optimal),
+                         "lower_bound": res.lower_bound, "ops": res.ops}
+    return out
 
 
 def _xform(X: np.ndarray, cols: list[str]) -> np.ndarray:

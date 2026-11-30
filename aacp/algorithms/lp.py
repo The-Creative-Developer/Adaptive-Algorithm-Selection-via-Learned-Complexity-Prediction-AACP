@@ -23,7 +23,7 @@ import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 from scipy.sparse import csr_matrix
 
-from .common import Deadline, Result, Timeout
+from .common import Deadline, Result, Timeout, Tracer
 
 
 def _incidence(G: nx.Graph):
@@ -70,19 +70,28 @@ def solve_lp(G: nx.Graph, weights=None) -> np.ndarray:
     return res.x
 
 
-def lp_round(G: nx.Graph, deadline: Deadline | None = None, weights=None) -> Result:
+def lp_round(G: nx.Graph, deadline: Deadline | None = None, weights=None,
+             trace: Tracer | None = None) -> Result:
     x = solve_lp(G, weights)
     cover = {int(i) for i in np.nonzero(x >= 0.5 - 1e-7)[0]}
+    if trace:
+        c = np.ones(len(x)) if weights is None else np.asarray([float(weights[v]) for v in range(len(x))])
+        trace("lp", x=[round(float(v), 6) for v in x], value=float(c @ x))
+        trace("round", cover=sorted(cover), halves=[int(i) for i in np.nonzero(np.abs(x - 0.5) < 1e-6)[0]])
     if weights is not None:
         c = np.asarray([float(weights[v]) for v in range(len(x))])
         lp_val = float(c @ x)
         cw = float(sum(c[v] for v in cover))
+        if trace:
+            trace("done", cover=sorted(cover), lower_bound=lp_val, proved=cw <= lp_val + 1e-7)
         return Result(cover=cover, proved_optimal=cw <= lp_val + 1e-7, lower_bound=lp_val,
                       ops=G.number_of_edges(),
                       extra={"lp_value": lp_val, "n_half": int(np.sum(np.abs(x - 0.5) < 1e-6))})
     lp_val = float(x.sum())
     half = int(np.sum(np.abs(x - 0.5) < 1e-6))
     lb = math.ceil(lp_val - 1e-7)
+    if trace:
+        trace("done", cover=sorted(cover), lower_bound=lb, proved=len(cover) == lb)
     return Result(cover=cover, proved_optimal=len(cover) == lb, lower_bound=lb,
                   ops=G.number_of_edges(),
                   extra={"lp_value": lp_val, "n_half": half})

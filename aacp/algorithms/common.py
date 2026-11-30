@@ -49,6 +49,28 @@ class Result:
     extra: dict = field(default_factory=dict)
 
 
+class Tracer:
+    """Optional event recorder for the visualiser.
+
+    Algorithms accept ``trace: Tracer | None`` and record steps with
+    ``if trace: trace("kind", key=value, ...)``. Without a tracer nothing is
+    recorded and the control flow is unchanged, so traced runs show the real
+    implementation, not a re-implementation. Recording stops after ``cap``
+    events (``truncated`` is then set) while the algorithm itself runs on.
+    """
+
+    def __init__(self, cap: int = 3000):
+        self.events: list[dict] = []
+        self.cap = cap
+        self.truncated = False
+
+    def __call__(self, kind: str, **data) -> None:
+        if len(self.events) < self.cap:
+            self.events.append({"t": kind, **data})
+        else:
+            self.truncated = True
+
+
 def is_vertex_cover(G: nx.Graph, cover: Iterable) -> bool:
     c = set(cover)
     return all(u in c or v in c for u, v in G.edges())

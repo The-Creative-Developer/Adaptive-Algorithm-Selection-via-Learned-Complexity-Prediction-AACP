@@ -28,10 +28,11 @@
   </div>
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button role="tab" class="tab" data-tab="play" aria-selected="true"><span class="sec">§1</span>Problem studio</button>
-    <button role="tab" class="tab" data-tab="findings" aria-selected="false"><span class="sec">§2</span>Findings</button>
-    <button role="tab" class="tab" data-tab="selector" aria-selected="false"><span class="sec">§3</span>The selector</button>
-    <button role="tab" class="tab" data-tab="trap" aria-selected="false"><span class="sec">§4</span>Greedy's trap</button>
-    <button role="tab" class="tab" data-tab="portfolio" aria-selected="false"><span class="sec">§5</span>Portfolio</button>
+    <button role="tab" class="tab" data-tab="visual" aria-selected="false"><span class="sec">§2</span>Visualiser</button>
+    <button role="tab" class="tab" data-tab="findings" aria-selected="false"><span class="sec">§3</span>Findings</button>
+    <button role="tab" class="tab" data-tab="selector" aria-selected="false"><span class="sec">§4</span>The selector</button>
+    <button role="tab" class="tab" data-tab="trap" aria-selected="false"><span class="sec">§5</span>Greedy's trap</button>
+    <button role="tab" class="tab" data-tab="portfolio" aria-selected="false"><span class="sec">§6</span>Portfolio</button>
   </nav>
 </header>
 
@@ -189,7 +190,47 @@
   </div>
 </section>
 
-<!-- ============================ §2 FINDINGS ============================ -->
+<!-- ============================ §2 VISUALISER ============================ -->
+<section class="panel" id="tab-visual" role="tabpanel">
+  <div class="section-intro reveal">
+    <h2 class="display">Watch an algorithm <em>think</em>.</h2>
+    <p>Step through a real run on the kernel of your Studio problem. Every frame is an event recorded from the same code that produced the benchmark, not a re-enactment. Use <kbd>Space</kbd> to play or pause and the <kbd>Left</kbd> / <kbd>Right</kbd> arrow keys to step.</p>
+  </div>
+  <div class="card reveal vis-top" style="--d:1">
+    <div class="vis-head">
+      <div class="seg" id="visAlgo" aria-label="Algorithm to watch"></div>
+      <p class="vis-source" id="visSource"></p>
+    </div>
+    <p class="narration" id="visNarr" aria-live="polite">Pick an algorithm.</p>
+    <div class="vis-controls">
+      <button class="btn ghost icon" id="visFirst" title="Back to the start (Home)" aria-label="Back to the start">⏮</button>
+      <button class="btn ghost icon" id="visPrev" title="Step back (←)" aria-label="Step back">◀</button>
+      <button class="btn primary" id="visPlay" title="Play or pause (Space)">▶ Play</button>
+      <button class="btn ghost icon" id="visNext" title="Step forward (→)" aria-label="Step forward">▶</button>
+      <button class="btn ghost icon" id="visLast" title="Jump to the end (End)" aria-label="Jump to the end">⏭</button>
+      <input type="range" id="visScrub" min="0" max="0" value="0" aria-label="Timeline">
+      <span class="vis-step mono" id="visStep">0 / 0</span>
+      <label class="field compact">Speed
+        <select id="visSpeed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="12">12×</option></select>
+      </label>
+    </div>
+    <div class="vis-stats" id="visStats"></div>
+  </div>
+  <div class="vis-grid">
+    <div class="card reveal" style="--d:2">
+      <h3 class="card-title">The kernel</h3>
+      <div class="graph-wrap"><svg id="visGraph" viewBox="0 0 1000 680" role="img" aria-label="Kernel graph"></svg></div>
+      <div class="legend-inline" id="visLegend"></div>
+    </div>
+    <div class="card reveal" style="--d:3">
+      <h3 class="card-title" id="visPanelTitle">Inside the algorithm</h3>
+      <div id="visPanel" class="vis-panel"></div>
+    </div>
+  </div>
+  <div class="card reveal vis-theory" style="--d:4" id="visTheory"></div>
+</section>
+
+<!-- ============================ §3 FINDINGS ============================ -->
 <section class="panel" id="tab-findings" role="tabpanel">
   <div class="section-intro reveal">
     <h2 class="display">Worst-case bounds name the wrong parameter.</h2>
@@ -321,6 +362,7 @@
 <script src="charts.js"></script>
 <script src="common.js"></script>
 <script src="studio.js"></script>
+<script src="visualiser.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

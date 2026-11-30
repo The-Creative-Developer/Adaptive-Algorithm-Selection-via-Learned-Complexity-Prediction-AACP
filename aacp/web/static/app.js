@@ -22,6 +22,7 @@
       $$(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
       $$(".panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + name));
       $$(`#tab-${name} .reveal`).forEach((r) => { r.style.animation = "none"; void r.offsetWidth; r.style.animation = ""; });
+      if (name === "visual") window.Visualiser.open();
       if (name === "findings") loadFindings();
       if (name === "selector") loadSelector();
       if (name === "trap" && !S.trap) loadTrap();
@@ -29,8 +30,7 @@
       try { history.replaceState(null, "", "#" + name); } catch (_) {}
     };
     $$(".tab").forEach((t) => (t.onclick = () => show(t.dataset.tab)));
-    const h = location.hash.slice(1);
-    if (h && $(`#tab-${h}`)) show(h);
+    S.showTab = show;
   }
 
   // ------------------------------------------------------------- findings
@@ -246,6 +246,11 @@
     try { S.meta = await api("/api/meta"); } catch (e) { toast("Server not reachable: " + e.message, "err"); return; }
     $("#appVersion").textContent = S.meta.version ? "v" + S.meta.version : "";
     window.Studio.init(S.meta);
+    window.Visualiser.init(S.meta);
+    window.addEventListener("aacp:visualise", (e) => { S.showTab("visual"); window.Visualiser.open(e.detail); });
+    // deep links (#visual, #findings, ...) once every view is initialised
+    const h = location.hash.slice(1);
+    if (h && $(`#tab-${h}`)) S.showTab(h);
     window.addEventListener("aacp:analysis", () => { if (S.treeSvgReady) drawTree(); });
   }
   boot();

@@ -2,6 +2,33 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org).
 
+## [1.1.0] — 2026-11-30 — algorithm visualiser
+
+### Added
+- **Visualiser tab:** step through a real run of any traceable algorithm on the kernel
+  of your Studio problem.
+  - **Controls:** play, pause, step, scrub, speed and keyboard shortcuts.
+  - **Narration:** every step is explained in plain language.
+- **Panel for each algorithm:**
+  - **branch & bound:** search tree with reductions, prunes and incumbents;
+  - **tree-decomposition DP:** bag tree with 2^|bag| tables, then the traceback;
+  - **König max-flow:** network with augmenting paths and the minimum cut;
+  - **Nemhauser–Trotter:** LP values and the ½-kernel;
+  - **greedy:** pick list;
+  - **matching and local ratio:** matched edges and payments;
+  - **LP rounding:** the 0 / ½ / 1 histogram.
+- **"▶ watch" buttons** on finished race rows jump straight to the visualiser.
+- **`Tracer` recorder** (`aacp/algorithms/common.py`) and **`POST /api/trace`**.
+  Algorithms record events only when a tracer is passed, so the visualiser replays the
+  real implementation rather than a re-implementation.
+  - **Limits:** 80 kernel vertices and 3,000 events.
+  - **ILP:** reported as a black box, since HiGHS cannot be traced.
+- **Tests** (`tests/test_trace.py`):
+  - recording never changes a result (unit and weighted, all six traceable algorithms);
+  - traces account for the work (B&B nodes, DP tables, augmenting paths);
+  - the event cap is safe;
+  - edge cases of the endpoint.
+
 ## [1.0.0] — 2026-11-30 — production readiness
 
 ### Added
