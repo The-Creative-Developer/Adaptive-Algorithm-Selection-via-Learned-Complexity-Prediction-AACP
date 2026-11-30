@@ -10,6 +10,7 @@ JSON API
   POST /api/analyze     problem definition              -> live analysis (reduction, votes, ...)
   POST /api/race        problem + {algorithms, budget}  -> race job (runs in the background)
   GET  /api/race/<id>   streaming status / results;   POST /api/race/<id>/cancel
+  POST /api/trace       problem + {algorithm}           -> recorded run of one algorithm (visualiser)
   POST /api/trap        {k, noise, seed}                -> greedy-trap walkthrough
   GET  /api/findings    benchmark data behind the theory-vs-practice charts
   GET  /api/selection   selector evaluation table
@@ -43,7 +44,7 @@ from ..algorithms.greedy import greedy_order
 from ..algorithms.lp import ilp
 from ..graphs import Spec, greedy_trap, make
 from ..problems import KINDS, ProblemError
-from .live import LiveModel, RaceManager
+from .live import LiveModel, RaceManager, trace_problem
 from .scenarios import SCENARIOS
 
 STATIC = Path(__file__).parent / "static"
@@ -256,6 +257,9 @@ class App:
     def race(self, body: dict) -> dict:
         return self.races.start(body)
 
+    def trace(self, body: dict) -> dict:
+        return trace_problem(body, self.settings.max_nodes)
+
     # ------------------------------------------------------------------ trap
     def trap(self, body: dict) -> dict:
         k = int(np.clip(int(body.get("k", 12)), 3, 40))
@@ -435,7 +439,7 @@ def make_handler(app: App):
         def do_POST(self):
             routes = {"/api/generate": app.generate, "/api/parse": app.parse,
                       "/api/layout": app.layout, "/api/analyze": app.analyze,
-                      "/api/race": app.race, "/api/trap": app.trap}
+                      "/api/race": app.race, "/api/trap": app.trap, "/api/trace": app.trace}
             fn = routes.get(self.path)
             if fn is None and self.path.startswith("/api/race/") and self.path.endswith("/cancel"):
                 jid = self.path.split("/")[3]

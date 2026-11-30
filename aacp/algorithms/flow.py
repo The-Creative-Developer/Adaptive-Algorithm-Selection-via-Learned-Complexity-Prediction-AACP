@@ -21,8 +21,8 @@ from collections import deque
 
 import networkx as nx
 
-from .common import Deadline, Result
-from .greedy import greedy_cover_adj
+from .common import Deadline, Result, Tracer
+from .greedy import greedy_order
 
 
 class Dinic:
@@ -50,7 +50,9 @@ class Dinic:
                     q.append(self.to[e])
         return level if level[t] >= 0 else None
 
-    def max_flow(self, s: int, t: int, deadline: Deadline | None = None) -> int:
+    def max_flow(self, s: int, t: int, deadline: Deadline | None = None, on_augment=None) -> int:
+        """``on_augment(path_nodes, push)`` is called for every augmenting path and
+        ``on_augment(None, phase)`` at the start of every BFS phase (visualiser)."""
         flow = 0
         while True:
             if deadline:
@@ -59,6 +61,8 @@ class Dinic:
             if level is None:
                 return flow
             self.phases += 1
+            if on_augment:
+                on_augment(None, self.phases)
             it = [0] * self.n
             # iterative DFS for blocking flow
             while True:
@@ -92,6 +96,8 @@ class Dinic:
                     self.cap[e] -= push
                     self.cap[e ^ 1] += push
                 flow += push
+                if on_augment:
+                    on_augment(list(stack), push)
 
     def reachable(self, s: int) -> set[int]:
         seen = {s}
@@ -123,7 +129,21 @@ def two_coloring(G: nx.Graph) -> dict | None:
     return color
 
 
-def konig_cover(left: list, right: list, edges: list[tuple], deadline=None):
+def _augment_tracer(trace, left, right):
+    """Translate Dinic network node ids back to ("L"|"R", vertex) for the visualiser."""
+    if not trace:
+        return None
+    names = {i + 1: ["L", v] for i, v in enumerate(left)} | {i + 1 + len(left): ["R", v] for i, v in enumerate(right)}
+
+    def on_augment(path, push):
+        if path is None:
+            trace("phase", phase=push)
+        else:
+            trace("augment", path=[names[x] for x in path[1:-1]], push=push)
+    return on_augment
+
+
+def konig_cover(left: list, right: list, edges: list[tuple], deadline=None, trace: Tracer | None = None):
     """Min vertex cover of a bipartite graph via max-flow + König.
 
     Returns (cover, matching_size, phases)."""
@@ -137,10 +157,13 @@ def konig_cover(left: list, right: list, edges: list[tuple], deadline=None):
         D.add_edge(ri[v], t, 1)
     for u, v in edges:
         D.add_edge(li[u], ri[v], 1)
-    f = D.max_flow(s, t, deadline)
+    f = D.max_flow(s, t, deadline, _augment_tracer(trace, left, right))
     Z = D.reachable(s)
     cover = [v for v in left if li[v] not in Z] + [v for v in right if ri[v] in Z]
     assert len(cover) == f
+    if trace:
+        trace("cut", reach_left=[v for v in left if li[v] in Z], reach_right=[v for v in right if ri[v] in Z],
+              cover=list(cover), flow=f)
     return cover, f, D.phases
 
 
@@ -159,7 +182,7 @@ def nt_half_integral(G: nx.Graph, deadline=None):
     return x, f / 2.0, phases
 
 
-def nt_flow(G: nx.Graph, deadline: Deadline | None = None) -> Result:
+def nt_flow(G: nx.Graph, deadline: Deadline | None = None, trace: Tracer | None = None) -> Result:
     if G.number_of_edges() == 0:
         return Result(cover=set(), proved_optimal=True)
     col = two_coloring(G)
@@ -167,16 +190,25 @@ def nt_flow(G: nx.Graph, deadline: Deadline | None = None) -> Result:
         left = [v for v in G if col[v] == 0]
         right = [v for v in G if col[v] == 1]
         edges = [(u, v) if col[u] == 0 else (v, u) for u, v in G.edges()]
-        cover, f, phases = konig_cover(left, right, edges, deadline)
+        if trace:
+            trace("bipartite", left=left, right=right)
+        cover, f, phases = konig_cover(left, right, edges, deadline, trace)
+        if trace:
+            trace("done", cover=sorted(cover), lower_bound=f, proved=True)
         return Result(cover=set(cover), proved_optimal=True, ops=phases,
                       lower_bound=f, extra={"bipartite": True})
     x, lp_val, phases = nt_half_integral(G, deadline)
     V1 = {v for v, xv in x.items() if xv == 1.0}
     Vh = [v for v, xv in x.items() if xv == 0.5]
+    if trace:
+        trace("nonbipartite", x={str(v): xv for v, xv in x.items()}, lp_value=lp_val, phases=phases,
+              ones=sorted(V1), halves=sorted(Vh), zeros=sorted(v for v, xv in x.items() if xv == 0.0))
     K = G.subgraph(Vh)
-    kernel_cover = greedy_cover_adj({v: set(K[v]) for v in K})
+    kernel_cover = set(greedy_order({v: set(K[v]) for v in K}, trace))
     cover = V1 | kernel_cover
     lb = math.ceil(lp_val - 1e-9)
+    if trace:
+        trace("done", cover=sorted(cover), lower_bound=lb, proved=len(cover) == lb)
     return Result(cover=cover, proved_optimal=len(cover) == lb, ops=phases,
                   lower_bound=lb,
                   extra={"bipartite": False, "lp_value": lp_val,

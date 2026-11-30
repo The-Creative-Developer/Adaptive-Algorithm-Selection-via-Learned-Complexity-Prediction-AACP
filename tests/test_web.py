@@ -184,3 +184,13 @@ def test_cli_version(capsys):
     from aacp.__main__ import main
     main(["--version"])
     assert capsys.readouterr().out.strip() == f"aacp {__version__}"
+
+
+def test_trace_route(base):
+    body = {"kind": "vertex_cover", "n": 6, "edges": [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0]],
+            "algorithm": "bnb"}
+    code, out = post(base + "/api/trace", body)
+    assert code == 200 and out["status"] == "ok" and out["result"]["size"] == 3 and out["result"]["proved"]
+    assert any(e["t"] == "node" for e in out["events"])
+    code, err = post(base + "/api/trace", dict(body, algorithm="ilp"))
+    assert code == 400 and "HiGHS" in err["error"]

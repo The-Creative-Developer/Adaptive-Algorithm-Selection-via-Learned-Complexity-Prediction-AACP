@@ -530,6 +530,18 @@ optimum. Most of the remaining regret comes from 2 failed picks.
   decomposition step, which stop at their time limit instead.
 - **Pre-flight guard.** `td_dp` is skipped, with the reason shown, when the cheap
   treewidth bound exceeds 32, where its 2^tw table cannot fit the state budget (§4.1).
+- **Faithful visualisation.** The demo's visualiser lets you step through a run on the
+  kernel. It replays events that the portfolio code itself records through an optional
+  `Tracer`:
+  - B&B nodes, reductions and prunes;
+  - DP bags and tables;
+  - augmenting paths and minimum cuts.
+
+  It is not a separate re-enactment. Tests check that recording never changes a cover,
+  a work count or a certificate, and that the recorded events account for the work,
+  e.g. one node event per B&B node. On the exam-timetable scenario the visualiser
+  shows B&B proving a 9-vertex optimum after exploring 9 of the 2^16 subsets, while
+  greedy stops at 10.
 - **Input validation.** Size limits, positive finite weights, conflicting constraints
   and complement-graph size are checked, all with readable errors. Static files are
   protected against path traversal, and user-supplied labels are HTML-escaped.

@@ -27,7 +27,7 @@ import networkx as nx
 import numpy as np
 from networkx.algorithms.approximation import treewidth_min_fill_in
 
-from .common import Deadline, Result, Timeout
+from .common import Deadline, Result, Timeout, Tracer
 
 # 2^24 float64 states ~ 128 MB worst case.  Larger instances "time out".
 MAX_STATES = 1 << 23
@@ -60,7 +60,7 @@ def _mask_weight(masks: np.ndarray, wts: list[float]) -> np.ndarray:
 
 
 def td_dp(G: nx.Graph, deadline: Deadline | None = None,
-          max_states: int = MAX_STATES, weights=None) -> Result:
+          max_states: int = MAX_STATES, weights=None, trace: Tracer | None = None) -> Result:
     """``weights`` (indexable by vertex) switches to minimum-*weight* cover;
     with ``None`` the original cardinality code path runs unchanged."""
     deadline = deadline or Deadline(None)
@@ -71,11 +71,15 @@ def td_dp(G: nx.Graph, deadline: Deadline | None = None,
     width, T = treewidth_min_fill_in(H)
     states = sum(1 << len(b) for b in T.nodes)
     extra = {"width": width, "bags": T.number_of_nodes(), "states": states}
+    bags = list(T.nodes)
+    bid = {t: i for i, t in enumerate(bags)}
+    if trace:
+        trace("decomp", width=width, states=states, budget=max_states,
+              bags=[sorted(t) for t in bags], edges=[[bid[a], bid[b]] for a, b in T.edges()])
     if states > max_states:
         raise Timeout(f"state budget: width={width}, states={states}")
     deadline.check()
 
-    bags = list(T.nodes)
     order: list = []          # post-order
     parent: dict = {}
     for comp in nx.connected_components(T):
@@ -96,6 +100,9 @@ def td_dp(G: nx.Graph, deadline: Deadline | None = None,
     for t in bags:
         if parent[t] is not None:
             children[parent[t]].append(t)
+    if trace:
+        trace("order", order=[bid[t] for t in order],
+              parent={str(bid[t]): (None if parent[t] is None else bid[parent[t]]) for t in bags})
 
     verts = {t: sorted(t) for t in bags}
     masks_of = {}
@@ -126,6 +133,10 @@ def td_dp(G: nx.Graph, deadline: Deadline | None = None,
             f += g_of[c][key]
         masks_of[t] = masks
         f_of[t] = f
+        if trace:
+            fin = np.isfinite(f)
+            trace("table", bag=bid[t], size=1 << b, valid=int(fin.sum()),
+                  best=float(f[fin].min()) if fin.any() else None, children=[bid[c] for c in children[t]])
         p = parent[t]
         if p is not None:
             inter = sorted(set(t) & set(p))
@@ -160,8 +171,13 @@ def td_dp(G: nx.Graph, deadline: Deadline | None = None,
         for i, v in enumerate(verts[t]):
             if (s >> i) & 1:
                 cover.add(v)
+        if trace:
+            trace("choose", bag=bid[t], take=[v for i, v in enumerate(verts[t]) if (s >> i) & 1],
+                  root=p is None, value=float(f[s]))
     if weights is None:
         assert len(cover) == int(total), (len(cover), total)
     else:
         assert abs(sum(float(weights[v]) for v in cover) - total) < 1e-6 * max(1.0, total)
+    if trace:
+        trace("done", cover=sorted(cover), states=states, width=width)
     return Result(cover=cover, proved_optimal=True, ops=states, extra=extra)
