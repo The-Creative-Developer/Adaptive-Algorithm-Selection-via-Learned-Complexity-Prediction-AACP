@@ -5,6 +5,14 @@ All notable changes to this project. Versions follow [semantic versioning](https
 ## [Unreleased]
 
 ### Added
+- **Hugging Face Spaces deploy:**
+  - `scripts/deploy_space.py` uploads the tracked files through the Hugging Face API,
+    which handles binary files, and mirrors the repository. It adds the Spaces header
+    to the Space's copy of the README only, and creates the Space if it doesn't exist.
+  - The `.github/workflows/deploy-space.yml` workflow runs it after CI passes on
+    `main`, or on demand. It is skipped until the `HF_SPACE` variable is set.
+  - README *Deploy a public demo* now has step-by-step Spaces setup and measured
+    start-up times for Spaces and Render.
 - **REPORT.md §6.6:** a walkthrough of the Learning tab's five panels, engineering
   notes (one `Selector` class, which races are recorded, safe storage, background
   jobs), and Learning-evaluation threats to validity in §7.
