@@ -230,58 +230,113 @@ check on `/healthz`, and shuts down cleanly on `docker stop`.
 
 ## Deploy a public demo
 
-Both of these platforms build the `Dockerfile` directly, so the demo gets a public URL
-that doesn't depend on a laptop. Hugging Face Spaces is the better free choice: its
-free CPU tier is far faster than Render's.
+The demo is a long-running server with background jobs and in-memory state, so it
+needs a host that keeps a container running. Serverless platforms such as Vercel or
+Netlify would need a different architecture.
 
-### Hugging Face Spaces (recommended)
+| host | cost | notes |
+|---|---|---|
+| **A Linux VM** (recommended), e.g. Azure for Students | student credits; a small VM | Always on, fast, and recorded races persist. |
+| Render | free plan | Works, but slow on 0.1 CPU, sleeps after 15 min idle, and races reset. |
+| Hugging Face Spaces | Docker Spaces need a PRO subscription | Fast. A deploy workflow is included. |
 
-Measured with the image limited to 2 CPUs, like the free tier: the server is up in
-about 3 s, the runtime model is ready in about 10 s, and a Learning-tab retrain takes
-about a minute. Free Spaces sleep only after about two days without visitors.
+### A virtual machine (Azure for Students)
 
-**One-time setup, then every push to `main` deploys automatically once CI passes:**
+1. **Create the VM.** In the Azure portal, choose *Create a virtual machine* and set:
+   - **Image:** Ubuntu Server 24.04 LTS, x64.
+   - **Region:** one your subscription allows. Student subscriptions can only deploy
+     to a fixed list. To see it, run the command below in Cloud Shell, or look under
+     *Policy → Assignments*. Other regions fail validation with
+     `RequestDisallowedByAzure`.
 
-1. **Create a token.** On Hugging Face, go to *Settings → Access Tokens → Create new
-   token*, choose **Write**, and copy it.
-2. **Add it to GitHub.** In this repository, go to *Settings → Secrets and variables →
-   Actions*:
-   - on the **Secrets** tab, add `HF_TOKEN` with the token;
-   - on the **Variables** tab, add `HF_SPACE` with the Space id you want, e.g.
-     `your-username/aacp`.
-3. **Deploy.** On the *Actions* tab, open **Deploy to Hugging Face Space** and click
-   **Run workflow**. The Space is created if it doesn't exist. Hugging Face then builds
-   the image, which takes a few minutes the first time.
+     ```bash
+     az policy assignment list --query "[].{policy:displayName, regions:parameters}" -o json
+     ```
+   - **Size:**
+     - **B1s** (1 vCPU, 1 GiB) is enough. It costs almost nothing if it is marked
+       *Free services eligible*.
+     - A 2 vCPU / 4 GiB B-series size, such as B2als_v2, is faster but bills against
+       your credits.
+   - **Authentication:** SSH public key. Download the `.pem` file when offered.
+   - **Inbound ports:** SSH (22) and HTTP (80).
+   - **Networking:** tick *Delete public IP and NIC when VM is deleted*.
+2. **Name it (optional).** Open the VM's public IP resource, go to *Configuration*, and
+   set a *DNS name label*, e.g. `aacp`. Click **Save**. The demo then also answers at
+   `http://aacp.<region>.cloudapp.azure.com/`.
+3. **Set it up.** Connect from your computer:
 
-The app appears on the Space page, and full-window at
-`https://your-username-aacp.hf.space`.
+   ```bash
+   chmod 400 ~/Downloads/your-key.pem
+   ```
 
-To deploy from your own machine instead:
+   ```bash
+   ssh -i ~/Downloads/your-key.pem azureuser@YOUR_PUBLIC_IP
+   ```
 
-```bash
-pip install huggingface_hub
-```
+   Then run this on the VM:
 
-```bash
-HF_TOKEN=hf_your_token python scripts/deploy_space.py your-username/aacp
-```
+   ```bash
+   git clone https://github.com/The-Creative-Developer/Adaptive-Algorithm-Selection-via-Learned-Complexity-Prediction-AACP.git aacp && cd aacp && ./scripts/vm_setup.sh
+   ```
 
-`scripts/deploy_space.py` uploads the files git tracks through the Hugging Face API,
-which also handles the fonts and images that a plain `git push` to a Space would
-reject. It mirrors the repository, so files deleted here are deleted on the Space. It
-also adds the header Spaces need (`sdk: docker`, `app_port: 8000`) to the Space's copy
-of this README only. Add `--dry-run` to see what would be uploaded.
+   `scripts/vm_setup.sh` adds swap on small VMs, installs Docker, builds the image,
+   and starts the app on port 80. The container restarts with the VM and keeps races
+   in the `aacp-state` volume. When the script prints `up`, open
+   `http://YOUR_PUBLIC_IP/`. Use `http://`: there is no certificate.
 
-Recorded races and a retrained selector live inside the container, so they reset
-when the Space restarts or redeploys. Export them from the Learning tab first if you
-want to keep them.
+   If the repository is private, `git clone` asks you to sign in. Use your GitHub
+   username, with a personal access token as the password.
+4. **Update after a merge:**
+
+   ```bash
+   cd ~/aacp && ./scripts/vm_update.sh
+   ```
+
+   This pulls `main` and builds the new image before replacing the running
+   container, so the demo is down for only a few seconds. Recorded races are kept.
+
+**Housekeeping.**
+- **Lock down SSH.** Under *VM → Networking*, set the port 22 rule's source to
+  *My IP address*. Keep port 80 open to everyone. If you get locked out, edit the
+  rule again, or use *VM → Run command*.
+- **Save credits.** On a paid size, click **Stop** in the portal when you are not
+  using it, and wait for *Stopped (deallocated)*. The app comes back on its own when
+  you start the VM, and a static public IP keeps its address.
+- **If the browser can't connect** but `curl -s localhost/healthz` works on the VM,
+  add an inbound rule for TCP port 80. To see what the app is doing:
+
+  ```bash
+  sudo docker logs aacp --tail 30
+  ```
 
 ### Render
 
 *New → Blueprint*, then pick this repository. `render.yaml` configures everything,
-including the health check. The free plan works but is slow: about a minute to start,
-about 2 minutes until the runtime model is ready, and about 9 minutes for a retrain.
-It sleeps after 15 minutes idle, and the next visit takes about a minute to wake it.
+including the health check. The free plan works but is slow: about a minute to
+start, about 2 minutes until the runtime model is ready, and about 9 minutes for a
+retrain. It sleeps after 15 minutes idle, and the next visit takes about a minute to
+wake it. Recorded races reset whenever it restarts.
+
+### Hugging Face Spaces (PRO)
+
+Hugging Face now runs Docker Spaces only for PRO subscribers. Creating one on a free
+account fails with `402 Payment Required`. With PRO, deploys are automatic:
+
+1. Create a **Write** access token under Hugging Face *Settings → Access Tokens*.
+2. In this repository, go to *Settings → Secrets and variables → Actions* and add:
+   - a repository secret `HF_TOKEN` with the token;
+   - a repository variable `HF_SPACE`, e.g. `your-username/aacp`.
+
+   Repository-level is required: environment-level values are not visible to the
+   workflow.
+3. On the *Actions* tab, run **Deploy to Hugging Face Space**.
+
+After that, every merge to `main` redeploys once CI passes. Without `HF_SPACE` the
+workflow is skipped. To deploy from your own machine instead, run
+`HF_TOKEN=hf_... python scripts/deploy_space.py your-username/aacp` (after
+`pip install huggingface_hub`); `--dry-run` shows what would be uploaded. The script
+uploads through the Hugging Face API, which accepts the fonts and images that a plain
+`git push` to a Space rejects. Races reset when the Space restarts.
 
 ## Configuration
 
@@ -339,7 +394,7 @@ aacp/
                    scenarios.py, static/ front end (vanilla JS/SVG, vendored fonts)
 docs/screenshots/  demo screenshots
 scripts/           evaluate_studio.py (REPORT.md §6.4), evaluate_learning.py (§6.6),
-                   deploy_space.py (Hugging Face Spaces)
+                   vm_setup.sh / vm_update.sh (Linux VM), deploy_space.py (Hugging Face Spaces)
 tests/             brute-force correctness, LP half-integrality, flow, trap tightness, cost tree
 ```
 
