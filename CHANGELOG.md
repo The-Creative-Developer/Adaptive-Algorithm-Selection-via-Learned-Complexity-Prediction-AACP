@@ -5,6 +5,11 @@ All notable changes to this project. Versions follow [semantic versioning](https
 ## [Unreleased]
 
 ### Added
+- **Linux VM deploy:** `scripts/vm_setup.sh` (swap on small VMs, Docker, build, run)
+  and `scripts/vm_update.sh` (pull, build, swap the container with a few seconds of
+  downtime, keep races in the `aacp-state` volume). README has step-by-step Azure for
+  Students instructions, including the region-policy error and how to list the
+  allowed regions.
 - **Hugging Face Spaces deploy:**
   - `scripts/deploy_space.py` uploads the tracked files through the Hugging Face API,
     which handles binary files, and mirrors the repository. It adds the Spaces header
@@ -19,6 +24,13 @@ All notable changes to this project. Versions follow [semantic versioning](https
 - **`scripts/evaluate_learning.py`:** reproduces every §6.6 number from the committed
   practice races (`reports/learning_races.jsonl.gz`) into
   `reports/learning_eval.json`. `--collect N` races a fresh set.
+
+### Changed
+- **README *Deploy a public demo*:**
+  - Recommends a VM.
+  - Corrects the earlier claim that Hugging Face Spaces is free: Docker Spaces now
+    need PRO, and free accounts get `402 Payment Required`.
+  - Notes that the `HF_*` settings must be repository-level, not environment-level.
 
 ## [1.2.0] — 2026-11-30 — retrain on your races
 
