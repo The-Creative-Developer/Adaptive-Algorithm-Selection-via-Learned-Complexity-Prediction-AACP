@@ -312,9 +312,9 @@ Netlify would need a different architecture.
 ### Render
 
 *New → Blueprint*, then pick this repository. `render.yaml` configures everything,
-including the health check. The free plan works but is slow: about a minute to
-start, about 2 minutes until the runtime model is ready, and about 9 minutes for a
-retrain. It sleeps after 15 minutes idle, and the next visit takes about a minute to
+including the health check. The free plan works but is slow: under a minute to
+start, about 2.5 minutes until the runtime model is ready, and about 9–11 minutes for
+a retrain (REPORT.md §6.7). It sleeps after 15 minutes idle, and the next visit takes about a minute to
 wake it. Recorded races reset whenever it restarts.
 
 ### Hugging Face Spaces (PRO)
@@ -394,7 +394,8 @@ aacp/
                    scenarios.py, static/ front end (vanilla JS/SVG, vendored fonts)
 docs/screenshots/  demo screenshots
 scripts/           evaluate_studio.py (REPORT.md §6.4), evaluate_learning.py (§6.6),
-                   vm_setup.sh / vm_update.sh (Linux VM), deploy_space.py (Hugging Face Spaces)
+                   vm_setup.sh / vm_update.sh (Linux VM), deploy_space.py (Hugging Face Spaces),
+                   bench_deployment.py (§6.7)
 tests/             brute-force correctness, LP half-integrality, flow, trap tightness, cost tree
 ```
 
