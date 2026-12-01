@@ -5,6 +5,17 @@ All notable changes to this project. Versions follow [semantic versioning](https
 ## [Unreleased]
 
 ### Added
+- **REPORT.md §6.7, Deployment:**
+  - why the demo needs a container host;
+  - packaging;
+  - measured behaviour under 0.1, 1 and 2 CPU limits;
+  - the hosting options tried (Render, Hugging Face Spaces, Azure VM);
+  - the live Azure setup, caveats and security.
+
+  §8 adds future work on read-only public deployments and faster cold starts, and §9
+  adds the deploy and benchmark commands.
+- **`scripts/bench_deployment.py`:** starts the image under a CPU and memory limit and
+  times start-up, analysis, a race, practice races and a retrain, plus peak memory.
 - **Linux VM deploy:** `scripts/vm_setup.sh` (swap on small VMs, Docker, build, run)
   and `scripts/vm_update.sh` (pull, build, swap the container with a few seconds of
   downtime, keep races in the `aacp-state` volume). README has step-by-step Azure for

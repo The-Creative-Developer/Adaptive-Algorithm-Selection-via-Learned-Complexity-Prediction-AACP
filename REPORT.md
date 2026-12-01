@@ -383,7 +383,8 @@ custom problem, by drawing, generating, writing text or loading JSON. The system
 reduces the problem, recommends an algorithm live with an explanation, races the
 portfolio, and verifies the result. This section describes the design and evaluates the
 live recommendation on problems that are not in the benchmark. A **Learning** tab then
-feeds those races back into the selector, and §6.6 measures whether that helps.
+feeds those races back into the selector, and §6.6 measures whether that helps. §6.7
+describes how the tool is deployed as a public web service.
 
 ### 6.1 Custom problems by exact reduction (`aacp/problems.py`)
 
@@ -721,6 +722,107 @@ slightly to 86.38% at 10×.
   families, with weights added, so this measures adaptation to weights, not to new
   graph families (§5.5).
 
+### 6.7 Deployment
+
+A tool is only useful if people can reach it. The demo therefore runs as a public
+web service, not just on a laptop. This section records what that requires, how the
+options compare on measured numbers, and how the live deployment is set up.
+
+**What the server needs.** The demo is a single long-running process:
+- the selector is trained into memory at start-up;
+- races, the practice collector and retraining run as background threads;
+- the browser polls those jobs for progress.
+
+So it needs a host that keeps one container running. Serverless platforms such as
+Vercel or Netlify stop each function once it has answered, and spread requests over
+fresh instances. Background jobs would be killed and in-memory state would vanish.
+Fitting them would mean rebuilding the backend around an external database and job
+queue.
+
+**Packaging.** One Docker image (`Dockerfile`, about 816 MB, mostly NumPy, SciPy,
+scikit-learn and HiGHS) runs everywhere. The same image is built in CI on every pull
+request.
+- It runs as an unprivileged user (UID 1000).
+- It has a health check on `/healthz`.
+- It is configured through environment variables (`PORT`, `AACP_MAX_NODES`,
+  `AACP_MAX_RACES`, `AACP_MAX_BUDGET`, `AACP_STATE_DIR`).
+- Recorded races live in one volume-ready directory, so they can outlive the
+  container (§6.6).
+
+**How small can the host be?** `scripts/bench_deployment.py` starts the image under a
+CPU and memory limit and times a fixed workload. The workload covers start-up, a live
+analysis and a race on a 40-vertex weighted vertex cover, 6 practice races, and a
+retrain on the resulting 7 races (§6.6):
+
+| limit (resembles) | server up | runtime model ready | analysis | race | 6 practice races | retrain | peak memory |
+|---|---|---|---|---|---|---|---|
+| 0.1 CPU, 512 MB (Render free plan) | 47.5 s | 152.8 s | 2.2 s | 0.9 s | 11.0 s | 642 s | 226 MB |
+| 1 CPU, 1 GB (Azure B1s) | 3.7 s | 11.8 s | 0.18 s | 0.3 s | 2.1 s | 46.8 s | 208 MB |
+| 2 CPU, 4 GB (Azure B2als_v2) | 3.5 s | 12.5 s | 0.25 s | 0.3 s | 1.1 s | 34.7 s | 210 MB |
+
+Memory is not the constraint: peaks are 208–226 MB in every row, against 512 MB on
+Render's free plan and 1 GB on the smallest VM. CPU is. A tenth of a CPU stretches
+start-up from seconds to minutes, and a retrain by about 14×. Each row is a single
+run, with memory sampled once a second.
+- **At 1 CPU** a repeat run differed by under 4% in retrain time.
+- **At 0.1 CPU** an earlier run retrained in 535 s against 642 s here, so expect about
+  20% variation. Analysis takes milliseconds of compute, so its wall-clock time is mostly
+polling and HTTP overhead.
+
+**Hosting options, as tried.**
+
+| host | outcome |
+|---|---|
+| Render, free plan (`render.yaml`) | Works, at the 0.1-CPU row above. It sleeps after 15 minutes idle, so the first visit takes about a minute, and recorded races reset on every restart. |
+| Hugging Face Spaces (`scripts/deploy_space.py` and a GitHub workflow) | Docker Spaces now need a PRO subscription. Creating one on a free account returns `402 Payment Required`. The tooling is kept for PRO accounts. |
+| Linux VM: Azure for Students (`scripts/vm_setup.sh`, `scripts/vm_update.sh`) | **The live deployment.** Always on, with races kept on the VM's disk. |
+
+**The live deployment.**
+- **VM:** an Azure for Students virtual machine running Ubuntu 24.04 LTS (x64) in
+  the East Asia region, a B-series (burstable) size.
+- **Region:** student subscriptions may deploy only to a fixed list of regions.
+  Others fail validation with `RequestDisallowedByAzure`. Central India, the closest
+  region, was not on the list.
+- **Address:** a static public IP with an Azure DNS name label
+  (`<label>.eastasia.cloudapp.azure.com`).
+- **Setup:** `scripts/vm_setup.sh` adds swap on small VMs, installs Docker, builds
+  the image, and runs it on port 80 with `--restart unless-stopped` and the
+  `aacp-state` volume.
+- **Updates:** `scripts/vm_update.sh` pulls `main` and builds the new image *before*
+  replacing the running container. Updates cost a few seconds of downtime, and
+  recorded races survive them. A test of the two scripts confirmed that state
+  persists across an update.
+- **Cost:** while the VM is *Stopped (deallocated)*, only its disk is billed.
+
+**Caveats.**
+- **Burstable VMs.** B-series VMs get full CPU only while they have CPU credits.
+  Below that, they run at a fraction of a vCPU. A demo that is idle most of the time
+  builds up credits, so it matches the 1–2 CPU rows. Sustained load, such as
+  collecting hundreds of practice races, drains the credits and moves the VM towards
+  the slow row.
+- **A false "unhealthy" at 0.1 CPU.** During the 0.1-CPU retrain, Docker marked the
+  container *unhealthy*. Its health check starts a fresh Python interpreter inside the
+  container, which cannot start within the 5 s timeout while the container's tenth
+  of a CPU is saturated. Meanwhile `/healthz` answered external requests in under
+  0.2 s. Render probes `/healthz` over HTTP from outside, so it is unaffected, and on
+  plain Docker the flag changes nothing.
+- **The table is a proxy.** It is measured on the development machine under Docker
+  CPU limits, not on the cloud hosts themselves. A cloud vCPU may be slower, so read
+  the rows as orders of magnitude.
+
+**Security.**
+- **Container:** runs unprivileged. Every response carries a strict
+  Content-Security-Policy, and inputs are size-limited (§6.5).
+- **Network:** the VM exposes only port 80 to everyone. SSH (port 22) uses key-only
+  login, restricted to the owner's IP address.
+- **No HTTPS.** The demo has no accounts and no secrets, so plain HTTP is acceptable
+  for a course demo, but traffic is not encrypted.
+- **The Learning tab is open to every visitor.** Anyone who can open the demo can
+  collect practice races, retrain, switch the active selector, or *Forget* every
+  recorded race. Collection is capped at 100 races per job and one job at a time,
+  but there is no access control. Export the races before a public demo if they
+  matter.
+
 ## 7. Threats to validity
 
 - **Implementation constant factors.** HiGHS (ILP/LP) is compiled C++; everything else
@@ -777,6 +879,13 @@ slightly to 86.38% at 10×.
   weighted benchmark of comparable size would let them, and would test the §6.4
   hypothesis directly by measuring how often random weights make the LP relaxation
   integral.
+- **Safer public deployments.** Make the Learning tab read-only for visitors, with an
+  owner token for collecting, retraining and forgetting (§6.7). Serve over HTTPS with
+  a reverse proxy such as Caddy.
+- **Faster cold starts on small hosts.** Train the benchmark selector when the image
+  is built and load it at start-up. On a 0.1-CPU host this would remove the roughly
+  105 s between the server answering and the runtime model being ready (§6.7). The
+  first ~48 s, mostly spent loading Python libraries, would remain.
 - **Learned confidence.** Replace the hand-set consensus confidence with a calibrated
   probability, e.g. a classifier predicting "the pick will be within 10% of the
   oracle".
@@ -813,3 +922,16 @@ set first; its numbers will differ somewhat, because race timings vary.
 ```bash
 python -m aacp serve --open
 ```
+
+To deploy the demo, and to measure how it behaves on a small host (§6.7):
+
+```bash
+docker build -t aacp .
+```
+
+```bash
+python scripts/bench_deployment.py --cpus 1 --memory 1g
+```
+
+Step-by-step VM, Render and Hugging Face instructions are in the README, under
+*Deploy a public demo*.
