@@ -230,23 +230,58 @@ check on `/healthz`, and shuts down cleanly on `docker stop`.
 
 ## Deploy a public demo
 
-Both of these platforms have free tiers and build the `Dockerfile` directly, so the
-demo gets a public URL and doesn't depend on a laptop.
+Both of these platforms build the `Dockerfile` directly, so the demo gets a public URL
+that doesn't depend on a laptop. Hugging Face Spaces is the better free choice: its
+free CPU tier is far faster than Render's.
 
-- **Render:** *New → Blueprint*, then pick this repository. `render.yaml` configures
-  everything, including the health check. Free instances sleep when idle, so the first
-  visit after a while takes about a minute to wake up.
-- **Hugging Face Spaces:**
-  1. Create a Space with the **Docker** SDK.
-  2. Push this repository to it.
-  3. Add this header at the top of the Space's `README.md`:
-     ```yaml
-     ---
-     title: AACP
-     sdk: docker
-     app_port: 8000
-     ---
-     ```
+### Hugging Face Spaces (recommended)
+
+Measured with the image limited to 2 CPUs, like the free tier: the server is up in
+about 3 s, the runtime model is ready in about 10 s, and a Learning-tab retrain takes
+about a minute. Free Spaces sleep only after about two days without visitors.
+
+**One-time setup, then every push to `main` deploys automatically once CI passes:**
+
+1. **Create a token.** On Hugging Face, go to *Settings → Access Tokens → Create new
+   token*, choose **Write**, and copy it.
+2. **Add it to GitHub.** In this repository, go to *Settings → Secrets and variables →
+   Actions*:
+   - on the **Secrets** tab, add `HF_TOKEN` with the token;
+   - on the **Variables** tab, add `HF_SPACE` with the Space id you want, e.g.
+     `your-username/aacp`.
+3. **Deploy.** On the *Actions* tab, open **Deploy to Hugging Face Space** and click
+   **Run workflow**. The Space is created if it doesn't exist. Hugging Face then builds
+   the image, which takes a few minutes the first time.
+
+The app appears on the Space page, and full-window at
+`https://your-username-aacp.hf.space`.
+
+To deploy from your own machine instead:
+
+```bash
+pip install huggingface_hub
+```
+
+```bash
+HF_TOKEN=hf_your_token python scripts/deploy_space.py your-username/aacp
+```
+
+`scripts/deploy_space.py` uploads the files git tracks through the Hugging Face API,
+which also handles the fonts and images that a plain `git push` to a Space would
+reject. It mirrors the repository, so files deleted here are deleted on the Space. It
+also adds the header Spaces need (`sdk: docker`, `app_port: 8000`) to the Space's copy
+of this README only. Add `--dry-run` to see what would be uploaded.
+
+Recorded races and a retrained selector live inside the container, so they reset
+when the Space restarts or redeploys. Export them from the Learning tab first if you
+want to keep them.
+
+### Render
+
+*New → Blueprint*, then pick this repository. `render.yaml` configures everything,
+including the health check. The free plan works but is slow: about a minute to start,
+about 2 minutes until the runtime model is ready, and about 9 minutes for a retrain.
+It sleeps after 15 minutes idle, and the next visit takes about a minute to wake it.
 
 ## Configuration
 
@@ -303,7 +338,8 @@ aacp/
                    learn.py (race recording, practice collector, retraining),
                    scenarios.py, static/ front end (vanilla JS/SVG, vendored fonts)
 docs/screenshots/  demo screenshots
-scripts/           evaluate_studio.py (REPORT.md §6.4), evaluate_learning.py (§6.6)
+scripts/           evaluate_studio.py (REPORT.md §6.4), evaluate_learning.py (§6.6),
+                   deploy_space.py (Hugging Face Spaces)
 tests/             brute-force correctness, LP half-integrality, flow, trap tightness, cost tree
 ```
 
